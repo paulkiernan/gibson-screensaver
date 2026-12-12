@@ -56,7 +56,7 @@ An ordinary dry run packages ad-hoc. The explicit signing test above sends
 the universal saver to Apple and verifies the stapled ticket without creating
 a release or touching the tap. After it passes, run
 `gh variable set MACOS_NOTARIZE --body true` to sign published releases.
-With signing enabled, missing credentials or failed checks stop publication.
+Publication requires signing. Missing credentials or failed checks stop the release.
 
 [Release](../../.github/workflows/release.yml) calls
 [package-saver.sh](../../scripts/package-saver.sh) after checking both slices.

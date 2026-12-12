@@ -252,10 +252,10 @@ jobs:
           `--ignore-missing` verifies whichever assets you actually downloaded, and still fails if none
           of them match. Drop it for a hard failure on anything absent.
 
-          **macOS screen saver** — check the download, unzip it and copy `Gibson.saver` into
-          `~/Library/Screen Savers/`. Select **The Gibson** in System Settings → Wallpaper → Screen Saver.
-          See the [macOS installation notes](https://github.com/paulkiernan/gibson-screensaver#macos)
-          for Homebrew and instructions specific to ad-hoc builds.
+          **macOS screen saver** — signed with Developer ID and notarized by Apple.
+          Leave quarantine in place. Select **The Gibson** in System Settings → Wallpaper → Screen Saver.
+          The [macOS installation notes](https://github.com/paulkiernan/gibson-screensaver#macos)
+          also cover installation and upgrades through Homebrew.
 
           **macOS desktop app** — this separate executable is ad-hoc signed. If you trust
           the download, clear quarantine on the extracted binary before the first run.
@@ -339,12 +339,15 @@ jobs:
         run: |
           mode=false
           if [[ "$PUBLISH" == true ]]; then
-            mode=${ENABLED:-false}
+            if [[ "$ENABLED" != true ]]; then
+              echo "::error::Published screen savers require MACOS_NOTARIZE=true"
+              exit 1
+            fi
+            mode=true
           elif [[ "$TEST_NOTARIZATION" == true ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Run the signing test on main"; exit 1; }
             mode=true
           fi
-          [[ "$mode" == true || "$mode" == false ]] || { echo "Invalid MACOS_NOTARIZE value"; exit 1; }
           echo "enabled=$mode" >> "$GITHUB_OUTPUT"
       - name: Package the screen saver without Apple credentials
         if: steps.signing.outputs.enabled == 'false'

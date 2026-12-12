@@ -60,9 +60,14 @@ case "${MACOS_NOTARIZE:-false}" in
         # Apple accepts a ZIP, but the ticket must be attached to the bundle.
         ditto -c -k --sequesterRsrc --keepParent "$bundle" "$work/submission.zip"
         auth=(--key "$work/key.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+        # Keep the submission ID in the log so a slow review can be checked
+        # without sending a second copy to Apple.
         xcrun notarytool submit "$work/submission.zip" "${auth[@]}" \
-            --wait --timeout 30m --output-format json > "$work/result.json"
-        submission=$(plutil -extract id raw "$work/result.json")
+            --no-wait --output-format json > "$work/submitted.json"
+        submission=$(plutil -extract id raw "$work/submitted.json")
+        echo "Apple notarization submission $submission"
+        xcrun notarytool wait "$submission" "${auth[@]}" \
+            --timeout 4h --output-format json > "$work/result.json"
         xcrun notarytool log "$submission" "${auth[@]}"
         if [[ $(plutil -extract status raw "$work/result.json") != Accepted ]]; then
             echo "Apple did not accept the screen saver" >&2

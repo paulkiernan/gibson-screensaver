@@ -69,6 +69,9 @@ On macOS 14 or later, install with Homebrew:
 brew install --cask paulkiernan/tap/gibson-screensaver
 ```
 
+To update an existing installation, run
+`brew upgrade --cask paulkiernan/tap/gibson-screensaver`.
+
 The full name [trusts only this cask](https://docs.brew.sh/Tap-Trust).
 Homebrew verifies the ZIP against its pinned checksum. To install manually,
 verify `Gibson.saver.zip` against `SHA256SUMS` as described above, then run:
@@ -77,7 +80,14 @@ verify `Gibson.saver.zip` against `SHA256SUMS` as described above, then run:
 ditto -x -k Gibson.saver.zip "$HOME/Library/Screen Savers/"
 ```
 
-**For ad-hoc builds including 2.1.2**, macOS can list the saver but silently
+Choose **The Gibson** in System Settings → Wallpaper → Screen Saver.
+Starting with 2.1.3, official screen saver releases are signed with Developer ID
+and notarized by Apple. Leave quarantine in place.
+
+<details>
+<summary>Older downloads through 2.1.2</summary>
+
+For these ad-hoc builds, macOS can list the saver but silently
 block it from drawing. Homebrew prints a warning for these builds. If you've
 verified the download and trust it, clear quarantine on this bundle only:
 
@@ -85,9 +95,7 @@ verified the download and trust it, clear quarantine on this bundle only:
 xattr -dr com.apple.quarantine "$HOME/Library/Screen Savers/Gibson.saver"
 ```
 
-Skip that step for notarized releases. Choose **The Gibson** in System
-Settings → Wallpaper → Screen Saver. If System Settings was already open,
-reopen it to refresh the preview.
+</details>
 
 To uninstall, run `brew uninstall --cask paulkiernan/tap/gibson-screensaver`
 or delete the manually installed bundle from `~/Library/Screen Savers/`.
@@ -240,9 +248,9 @@ for a universal macOS saver add the `aarch64-apple-darwin` and
 The macOS saver needs only the Command Line Tools, not Xcode: the Makefile
 compiles the Rust core to a staticlib, links it into a Swift dylib with
 `swiftc`, `lipo`s the slices together, wraps a `.saver` bundle and ad-hoc
-signs it. The [release workflow](packaging/homebrew/README.md) can sign
-and notarize the finished saver with Developer ID. CI builds and tests
-every host on every push. Pushing a bare semver tag (`2.1.2`, no `v`) publishes all of them as a release with checksums.
+signs it. The [release workflow](packaging/homebrew/README.md) signs
+and notarizes the finished saver with Developer ID. CI builds and tests
+every host on every push. Pushing a bare semver tag (`2.1.3`, no `v`) publishes all of them as a release with checksums.
 There's more - the crate map, the conventions, how to bump Rust - in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
