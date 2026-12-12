@@ -16,7 +16,8 @@ name: Release
 #
 # `workflow_dispatch` runs the same pipeline with `dry_run` defaulting to true,
 # so every platform can be built and checked without creating, filling or
-# publishing a release.
+# publishing a release. Set test_notarization to exercise the real Apple
+# service from main without publishing the built artifacts.
 #
 # Shape: guard -> create-release (draft) -> parallel builds -> finalize
 # (SHA256SUMS + publish). A build that fails leaves a draft release behind and
@@ -40,10 +41,15 @@ on:
         required: false
         type: string
       dry_run:
-        description: "Build every asset but create no release and upload nothing."
+        description: "Build every asset without creating or updating a GitHub release."
         required: false
         type: boolean
         default: true
+      test_notarization:
+        description: "During a dry run on main, also sign the saver and submit it to Apple for notarization."
+        required: false
+        type: boolean
+        default: false
 
 # Least privilege: read by default. Every job that reads or writes a release
 # re-declares `contents: write` (a draft release is only visible to tokens with
@@ -324,13 +330,39 @@ jobs:
               *) echo "::error::$binary has no $arch slice (found: $archs)"; exit 1 ;;
             esac
           done
-      - name: Package the screen saver without Apple credentials
-        if: needs.create-release.result == 'skipped' || vars.MACOS_NOTARIZE == '' || vars.MACOS_NOTARIZE == 'false'
-        run: scripts/package-saver.sh
-      - name: Sign, notarize and package the screen saver
-        if: needs.create-release.result == 'success' && vars.MACOS_NOTARIZE != '' && vars.MACOS_NOTARIZE != 'false'
+      - name: Select screen saver signing mode
+        id: signing
         env:
-          MACOS_NOTARIZE: ${{ vars.MACOS_NOTARIZE }}
+          PUBLISH: ${{ needs.create-release.result == 'success' }}
+          TEST_NOTARIZATION: ${{ inputs.test_notarization }}
+          ENABLED: ${{ vars.MACOS_NOTARIZE }}
+        run: |
+          mode=false
+          if [[ "$PUBLISH" == true ]]; then
+            mode=${ENABLED:-false}
+          elif [[ "$TEST_NOTARIZATION" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Run the signing test on main"; exit 1; }
+            mode=true
+          fi
+          [[ "$mode" == true || "$mode" == false ]] || { echo "Invalid MACOS_NOTARIZE value"; exit 1; }
+          echo "enabled=$mode" >> "$GITHUB_OUTPUT"
+      - name: Package the screen saver without Apple credentials
+        if: steps.signing.outputs.enabled == 'false'
+        run: scripts/package-saver.sh
+      - name: Check the Developer ID G2 intermediate on the hosted Mac
+        if: steps.signing.outputs.enabled == 'true'
+        run: |
+          digest=f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
+          if ! security find-certificate -a -c 'Developer ID Certification Authority' -Z | grep -iF "$digest"; then
+            cd "$RUNNER_TEMP"
+            curl -fsS --retry 3 https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o G2.cer
+            echo "$digest  G2.cer" | shasum -a 256 -c -
+            security add-certificates -k "$HOME/Library/Keychains/login.keychain-db" G2.cer
+          fi
+      - name: Sign, notarize and package the screen saver
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          MACOS_NOTARIZE: "true"
           MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}

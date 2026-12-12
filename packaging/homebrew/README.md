@@ -49,13 +49,14 @@ gh secret set MACOS_CERTIFICATE_PASSWORD
 base64 -i /path/to/AuthKey.p8 | gh secret set ASC_KEY_BASE64
 gh secret set ASC_KEY_ID
 gh secret set ASC_ISSUER_ID
-gh variable set MACOS_NOTARIZE --body true
+gh workflow run release.yml --ref main -f dry_run=true -f test_notarization=true
 ```
 
-Enable the variable last. With it enabled, missing credentials or failed checks
-stop publication. A manual dry run always packages ad-hoc and never contacts
-Apple. Use a new prerelease tag to test the full signing path before shipping
-a stable release. Prereleases leave the tap alone.
+An ordinary dry run packages ad-hoc. The explicit signing test above sends
+the universal saver to Apple and verifies the stapled ticket without creating
+a release or touching the tap. After it passes, run
+`gh variable set MACOS_NOTARIZE --body true` to sign published releases.
+With signing enabled, missing credentials or failed checks stop publication.
 
 [Release](../../.github/workflows/release.yml) calls
 [package-saver.sh](../../scripts/package-saver.sh) after checking both slices.

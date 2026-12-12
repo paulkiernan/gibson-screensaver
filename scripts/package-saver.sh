@@ -8,7 +8,11 @@ bundle=platform/macos/build/Gibson.saver
 archive=dist/Gibson.saver.zip
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gibson.XXXXXX")
 keychain="$work/signing.keychain-db"
+original_keychains=()
 cleanup() {
+    if (( ${#original_keychains[@]} )); then
+        security list-keychains -d user -s "${original_keychains[@]}" || true
+    fi
     if [[ -e "$keychain" ]]; then
         security delete-keychain "$keychain" || true
     fi
@@ -28,9 +32,19 @@ case "${MACOS_NOTARIZE:-false}" in
         printf '%s' "$MACOS_CERTIFICATE_BASE64" | base64 -D > "$work/signing.p12"
         printf '%s' "$ASC_KEY_BASE64" | base64 -D > "$work/key.p8"
         unset MACOS_CERTIFICATE_BASE64 ASC_KEY_BASE64
+        # codesign consults the user search list even with --keychain.
+        security list-keychains -d user > "$work/search-list"
+        while IFS= read -r path; do
+            [[ -z "$path" ]] || original_keychains+=("$path")
+        done < <(sed -E 's/^[[:space:]]*"//; s/"$//' "$work/search-list")
+        if (( ! ${#original_keychains[@]} )); then
+            echo "No user keychain search list found" >&2
+            exit 1
+        fi
         password=$(openssl rand -hex 32)
         security create-keychain -p "$password" "$keychain"
         security unlock-keychain -p "$password" "$keychain"
+        security list-keychains -d user -s "$keychain" "${original_keychains[@]}"
         security import "$work/signing.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
         unset MACOS_CERTIFICATE_PASSWORD
         security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
