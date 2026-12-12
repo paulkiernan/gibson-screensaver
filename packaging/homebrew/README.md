@@ -1,102 +1,98 @@
-# Homebrew cask: `gibson-screensaver.rb`
-
-A cask for my own tap, using the `screen_saver` stanza so `brew install --cask`
-moves `Gibson.saver` into `~/Library/Screen Savers`.
-
-| Field | Value |
-| --- | --- |
-| Version | `2.1.1` |
-| Asset | `Gibson.saver.zip` from release `2.1.1` |
-| SHA256 | `7a11cb1df741888e7908311b119478da91903c581cb2f2f46b2e900a9d2f86dc` |
-| Minimum macOS | `>= :sonoma` (14.0), from the bundle's own `LSMinimumSystemVersion` |
-
-The hash is the one in that release's published `SHA256SUMS`, so it describes the
-bytes users download.
-
-## Why a personal tap and not `homebrew/cask`
-
-Two hard requirements stand in the way, either one disqualifying on its own:
-
-1. **Gatekeeper.** `docs.brew.sh/Acceptable-Casks` requires that "apps,
-   installers and other executable artefacts that Gatekeeper can assess must
-   pass Homebrew's Gatekeeper checks and must not require System Integrity
-   Protection or Gatekeeper to be disabled or bypassed". `Gibson.saver` is
-   ad-hoc signed and **not notarized**, so a downloaded copy is quarantined and
-   fails assessment; the only way to run it is to clear the quarantine flag,
-   which is precisely the bypass that clause rules out. Notarization is
-   mandatory for `homebrew/cask`, not a nice-to-have.
-2. **Notability.** `docs.brew.sh/Package-Acceptance-Policy#notability` requires a
-   new package to "demonstrate public interest beyond its author": at least 30
-   forks, 30 watchers or 75 stars normally, and at least **90 forks, 90 watchers
-   or 225 stars for a self-submission by the repository owner**. This repository
-   has **17 stars, 3 forks and 1 watcher**, so a self-submission would be
-   rejected on the numbers alone.
-
-What would change it: notarize `Gibson.saver` with an Apple Developer ID (which
-also removes the `xattr` step users need today), and grow past 225 stars or 90
-forks or 90 watchers. A personal tap carries none of that - `brew tap` fetches a
-plain GitHub repository, and casks in it install exactly like official ones - but
-the caveats stay, because the quarantine problem is real either way.
-
-## Publishing
-
-The tap repository has to be named `homebrew-<tap>` - `brew tap paulkiernan/tap`
-resolves to `paulkiernan/homebrew-tap`. Create it, then:
+# The Gibson on Homebrew
 
 ```sh
-git clone git@github.com:paulkiernan/homebrew-tap.git
-cd homebrew-tap
-mkdir -p Casks/h
-cp /path/to/packaging/homebrew/gibson-screensaver.rb Casks/h/
-git add Casks/h/gibson-screensaver.rb
-git commit -m 'gibson-screensaver 2.1.1'
-git push
-```
-
-`Casks/h/gibson-screensaver.rb` mirrors the layout `homebrew-cask` itself uses -
-casks live under a directory named for the first letter of the token. A tap also
-accepts the file at the repository root, but matching the official layout keeps a
-later move to `homebrew/cask` a straight copy.
-
-Users then run:
-
-```sh
-brew tap paulkiernan/tap
 brew install --cask paulkiernan/tap/gibson-screensaver
 ```
 
-After a new release, bump `version` and `sha256` together, taking the digest from
-the release's own `SHA256SUMS` rather than from a local download:
+The [live cask](https://github.com/paulkiernan/homebrew-tap/blob/main/Casks/gibson-screensaver.rb)
+installs `Gibson.saver` in `~/Library/Screen Savers/`. See the
+[macOS instructions](../../README.md#macos) for ad-hoc builds such as 2.1.2.
+[Homebrew trust](https://docs.brew.sh/Tap-Trust) authorizes the cask's Ruby
+code. Gatekeeper evaluates the downloaded bundle separately.
+
+## Publishing a release
+
+Push a bare semver tag matching the workspace version in [Cargo.toml](../../Cargo.toml).
+The [tap workflow](https://github.com/paulkiernan/homebrew-tap/actions/workflows/update.yml)
+checks GitHub's latest stable release daily at 09:23 UTC. For an immediate
+update, run the workflow manually after publication.
 
 ```sh
-shasum -a 256 Gibson.saver.zip    # or read the value out of the release's SHA256SUMS
+gh workflow run update.yml -R paulkiernan/homebrew-tap
 ```
 
-`brew audit --cask` and `brew style` are worth running for tidiness, though
-`audit` will complain about things only required in `homebrew/cask` - a `url`
-whose host does not match `homepage`, and the quarantine caveat. Neither is a
-correctness problem in a tap.
+The tap checks the archive against `SHA256SUMS`, verifies the bundle identity,
+version, architecture, deployment target and signature, then updates its own
+cask. A notarized build must also pass `stapler validate`. The updater removes
+the quarantine instructions at that point and refuses later ad-hoc builds.
+Use a new version for changed bytes. The same tag with a new checksum fails.
 
-## What the cask does
+The tap owns the cask. There is no second version pin or write token to
+maintain in this repository. If GitHub pauses the schedule after inactivity,
+re-enable it in the tap's Actions tab and run it manually.
 
-- `screen_saver "Gibson.saver"` installs the bundle into `~/Library/Screen
-  Savers`. The stanza's path is relative to the unpacked archive, which contains
-  exactly one top-level item: `Gibson.saver`.
-- `depends_on macos: :sonoma` matches the bundle's `LSMinimumSystemVersion` of
-  14.0 and the `macos-15` runner the release is built on. The symbol form is
-  required: Homebrew deprecated the string comparison form (`">= :sonoma"`), and
-  `brew tap` warns and names the line, while `ruby -c` accepts the deprecated
-  form happily.
-- The bundle's display name is **"The Gibson"** (`CFBundleName` and
-  `CFBundleDisplayName` in `platform/macos/Info.plist`), which is the name the
-  System Settings list shows, hence `name "The Gibson"` rather than the project
-  name.
-- `zap` removes the desktop app's config directory
-  (`~/Library/Application Support/gibson-screensaver`, the path
-  `crates/gibson-app/src/config.rs` uses) and the saver's preferences domain. The
-  saver stores its options through `ScreenSaverDefaults` under the bundle
-  identifier `org.hackthegibson.TheGibson`
-  (`platform/macos/Sources/Settings.swift`), which is the domain the plist path
-  is derived from. That identifier still says `hackthegibson`: the project rename
-  changed the repository and the product name, not the bundle identifier, and
-  changing it would strand every existing user's saved options. Leave it alone.
+## Enable Apple notarization
+
+The workflow currently supports ad-hoc builds so anyone can build from source.
+To sign a release, use an Apple Developer Program team with a **Developer ID
+Application** certificate and private key. Export that identity as a
+password-protected `.p12` in Keychain Access and obtain an App Store Connect
+**team** API key for the same team. Keep both files outside the checkout.
+
+From a Mac with the GitHub CLI authenticated to this repository, store the
+[Actions secrets](https://github.com/paulkiernan/gibson-screensaver/settings/secrets/actions).
+The commands without a pipe prompt for the value.
+
+```sh
+base64 -i /path/to/DeveloperID.p12 | gh secret set MACOS_CERTIFICATE_BASE64
+gh secret set MACOS_CERTIFICATE_PASSWORD
+base64 -i /path/to/AuthKey.p8 | gh secret set ASC_KEY_BASE64
+gh secret set ASC_KEY_ID
+gh secret set ASC_ISSUER_ID
+gh variable set MACOS_NOTARIZE --body true
+```
+
+Enable the variable last. With it enabled, missing credentials or failed checks
+stop publication. A manual dry run always packages ad-hoc and never contacts
+Apple. Use a new prerelease tag to test the full signing path before shipping
+a stable release. Prereleases leave the tap alone.
+
+[Release](../../.github/workflows/release.yml) calls
+[package-saver.sh](../../scripts/package-saver.sh) after checking both slices.
+The script signs with the hardened runtime and a secure timestamp, submits
+the ZIP to Apple, checks for acceptance, staples the ticket to the saver,
+repackages it and verifies the extracted copy. The desktop executable in
+the separate tarball remains ad-hoc signed.
+
+See [Apple's notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
+and [GitHub's certificate setup](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications).
+
+## Official catalogue
+
+The tap's Actions summary reports notarization and the upstream project's
+stars, forks and watchers. Homebrew normally expects **225 stars, 90 forks
+or 90 watchers** for an owner submission. An independent submission normally
+needs **75 stars, 30 forks or 30 watchers**. Review the
+[acceptance policy](https://docs.brew.sh/Package-Acceptance-Policy#notability)
+and [cask requirements](https://docs.brew.sh/Acceptable-Casks) before filing.
+
+1. Search [previous proposals](https://github.com/Homebrew/homebrew-cask/pulls?q=is%3Apr+gibson-screensaver).
+   Check the latest release on the current macOS with quarantine intact.
+2. From a clean test Mac, follow the [Homebrew contribution guide](https://docs.brew.sh/Adding-Software-to-Homebrew)
+   to prepare a branch in `Homebrew/homebrew-cask`. Copy the live cask to
+   `Casks/g/gibson-screensaver.rb` and remove the personal tap's caveats.
+3. Run the checks below. Between install and uninstall, select **The Gibson**
+   in System Settings and verify the preview and the full-screen saver.
+
+```sh
+export HOMEBREW_NO_INSTALL_FROM_API=1
+brew install --cask homebrew/cask/gibson-screensaver
+brew uninstall --cask homebrew/cask/gibson-screensaver
+brew livecheck --cask homebrew/cask/gibson-screensaver
+brew audit --new --cask homebrew/cask/gibson-screensaver
+brew style --cask homebrew/cask/gibson-screensaver
+brew lgtm --online
+```
+
+4. Submit the cask with the test results and the required AI disclosure.
+   Keep the personal tap available until Homebrew accepts the submission.

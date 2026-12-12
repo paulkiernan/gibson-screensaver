@@ -230,7 +230,7 @@ jobs:
 
           | Asset | Platform | How to use it |
           | --- | --- | --- |
-          | `Gibson.saver.zip` | macOS 14+ | Screen saver, universal (Apple silicon + Intel). Unzip it, copy the bundle to `~/Library/Screen Savers/`, then clear its quarantine flag - see below. |
+          | `Gibson.saver.zip` | macOS 14+ | Screen saver, universal (Apple silicon + Intel). Unzip it, copy the bundle to `~/Library/Screen Savers/`, then see the macOS notes below. |
           | `gibson-screensaver-macos-universal.tar.gz` | macOS 14+ | Windowed desktop app, universal. Untar it and run `gibson-screensaver-macos-universal/gibson-app`. |
           | `Gibson.scr` | Windows | Screen saver. Save it, then right-click it and choose Install. |
           | `gibson-screensaver-linux-x86_64.tar.gz` | Linux x86_64 | Desktop app, plus the xscreensaver hack with its `gibson-screensaver.xml` descriptor. See `README.txt` inside. |
@@ -246,22 +246,13 @@ jobs:
           `--ignore-missing` verifies whichever assets you actually downloaded, and still fails if none
           of them match. Drop it for a hard failure on anything absent.
 
-          **macOS:** neither the screen saver nor the desktop app is notarized, so macOS quarantines a
-          downloaded copy. A quarantined `.saver` is worse than a blocked app: it appears in the list
-          and then silently never draws, because a screen saver is loaded inside the system's
-          screen-saver process rather than launched as an app, so there is no Open-anyway dialog and no
-          Privacy & Security prompt for it. The flag lands on nested files as well, so clearing it
-          non-recursively is not enough:
+          **macOS screen saver** — check the download, unzip it and copy `Gibson.saver` into
+          `~/Library/Screen Savers/`. Select **The Gibson** in System Settings → Wallpaper → Screen Saver.
+          See the [macOS installation notes](https://github.com/paulkiernan/gibson-screensaver#macos)
+          for Homebrew and instructions specific to ad-hoc builds.
 
-          ```sh
-          unzip Gibson.saver.zip
-          cp -R Gibson.saver "$HOME/Library/Screen Savers/"
-          xattr -dr com.apple.quarantine "$HOME/Library/Screen Savers/Gibson.saver"
-          killall legacyScreenSaver 2>/dev/null || true
-          ```
-
-          Then choose "The Gibson" under System Settings > Wallpaper > Screen Saver. For the desktop
-          app, clear the flag on the extracted binary before the first run:
+          **macOS desktop app** — this separate executable is ad-hoc signed. If you trust
+          the download, clear quarantine on the extracted binary before the first run.
 
           ```sh
           xattr -d com.apple.quarantine gibson-screensaver-macos-universal/gibson-app
@@ -333,13 +324,19 @@ jobs:
               *) echo "::error::$binary has no $arch slice (found: $archs)"; exit 1 ;;
             esac
           done
-      - name: Package the screen saver
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          (cd platform/macos/build && zip -rq "$GITHUB_WORKSPACE/dist/Gibson.saver.zip" Gibson.saver)
-          unzip -l dist/Gibson.saver.zip
+      - name: Package the screen saver without Apple credentials
+        if: needs.create-release.result == 'skipped' || vars.MACOS_NOTARIZE == '' || vars.MACOS_NOTARIZE == 'false'
+        run: scripts/package-saver.sh
+      - name: Sign, notarize and package the screen saver
+        if: needs.create-release.result == 'success' && vars.MACOS_NOTARIZE != '' && vars.MACOS_NOTARIZE != 'false'
+        env:
+          MACOS_NOTARIZE: ${{ vars.MACOS_NOTARIZE }}
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: scripts/package-saver.sh
       - name: Build the desktop app for both architectures
         run: |
           cargo build --release -p gibson-app --target aarch64-apple-darwin

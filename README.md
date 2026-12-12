@@ -63,43 +63,34 @@ just skips the assets you didn't download.
 
 ### macOS
 
-Needs macOS 14 or newer. Homebrew is the easy way and gives you a real
-uninstall:
+On macOS 14 or later, install with Homebrew:
 
-```bash
-brew tap paulkiernan/tap
-brew trust paulkiernan/tap        # Homebrew 6 wants this once for third-party taps
-brew install --cask gibson-screensaver
-
-xattr -dr com.apple.quarantine "$HOME/Library/Screen Savers/Gibson.saver"
-killall legacyScreenSaver 2>/dev/null || true
+```sh
+brew install --cask paulkiernan/tap/gibson-screensaver
 ```
 
-(If `brew trust` says it isn't a command, you're on an older Homebrew and can
-skip it.)
+The full name [trusts only this cask](https://docs.brew.sh/Tap-Trust).
+Homebrew verifies the ZIP against its pinned checksum. To install manually,
+verify `Gibson.saver.zip` against `SHA256SUMS` as described above, then run:
 
-Or by hand - download `Gibson.saver.zip` and `SHA256SUMS`, then:
-
-```bash
-shasum -a 256 -c --ignore-missing SHA256SUMS
-unzip Gibson.saver.zip
-cp -R Gibson.saver "$HOME/Library/Screen Savers/"
-xattr -dr com.apple.quarantine "$HOME/Library/Screen Savers/Gibson.saver"
-killall legacyScreenSaver 2>/dev/null || true
+```sh
+ditto -x -k Gibson.saver.zip "$HOME/Library/Screen Savers/"
 ```
 
-Then pick **The Gibson** in System Settings > Wallpaper > Screen Saver.
+**For ad-hoc builds including 2.1.2**, macOS can list the saver but silently
+block it from drawing. Homebrew prints a warning for these builds. If you've
+verified the download and trust it, clear quarantine on this bundle only:
 
-About that `xattr` line, because it trips everyone up: the bundle is signed but
-not notarized (no Apple Developer ID here), and macOS quarantines anything a
-browser downloaded. A `.saver` runs inside the screen-saver process, not as an
-app, so there's no "Open Anyway" button - it just silently never draws. Clearing
-the quarantine flag is what fixes it, and the signature still checks out
-afterwards. That's also why the cask lives in my own tap rather than
-`homebrew/cask`, which requires notarization.
+```sh
+xattr -dr com.apple.quarantine "$HOME/Library/Screen Savers/Gibson.saver"
+```
 
-Uninstall with `brew uninstall --cask gibson-screensaver`, `make uninstall-saver`,
-or just delete the bundle from `~/Library/Screen Savers/`.
+Skip that step for notarized releases. Choose **The Gibson** in System
+Settings → Wallpaper → Screen Saver. If System Settings was already open,
+reopen it to refresh the preview.
+
+To uninstall, run `brew uninstall --cask paulkiernan/tap/gibson-screensaver`
+or delete the manually installed bundle from `~/Library/Screen Savers/`.
 
 ### Windows
 
@@ -249,8 +240,9 @@ for a universal macOS saver add the `aarch64-apple-darwin` and
 The macOS saver needs only the Command Line Tools, not Xcode: the Makefile
 compiles the Rust core to a staticlib, links it into a Swift dylib with
 `swiftc`, `lipo`s the slices together, wraps a `.saver` bundle and ad-hoc
-signs it. CI builds and tests every host on every push, and pushing a bare
-semver tag (`2.1.2`, no `v`) publishes all of them as a release with checksums.
+signs it. The [release workflow](packaging/homebrew/README.md) can sign
+and notarize the finished saver with Developer ID. CI builds and tests
+every host on every push. Pushing a bare semver tag (`2.1.2`, no `v`) publishes all of them as a release with checksums.
 There's more - the crate map, the conventions, how to bump Rust - in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -133,16 +133,16 @@ jobs:
         run: make -C platform/macos ARCHS=arm64
       - name: Package saver
         run: |
-          cd platform/macos/build
-          zip -rq Gibson.saver.zip Gibson.saver
+          scripts/package-saver.sh
+          cd dist
           shasum -a 256 Gibson.saver.zip > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: Gibson.saver.zip
           path: |
-            platform/macos/build/Gibson.saver.zip
-            platform/macos/build/SHA256SUMS
+            dist/Gibson.saver.zip
+            dist/SHA256SUMS
           if-no-files-found: error
 
   windows:
