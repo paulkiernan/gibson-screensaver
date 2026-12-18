@@ -43,7 +43,7 @@ help:
 	@echo "  make lint             clippy the native workspace (needs: clippy; the levels are"
 	@echo "                        [workspace.lints] in Cargo.toml, so no -D flags)"
 	@echo "  make lint-wasm        the same for gibson-web (needs: rustup target add wasm32-unknown-unknown)"
-	@echo "  make commits          check this branch's commit messages ($(BASE)...HEAD); what CI"
+	@echo "  make commits          check this branch's commit messages ($(BASE)..HEAD); what CI"
 	@echo "                        runs on a pull request - see scripts/check-commit-messages.sh"
 	@echo "  make clean            cargo clean"
 	@echo
@@ -94,7 +94,7 @@ fmt-check:
 
 # No `-- -D warnings`: the root Cargo.toml's [workspace.lints] table denies clippy::all and
 # rustc's `unused` group for every member, so clippy fails on a warning by itself. Both
-# targets below are the two Clippy steps of the CI `lint` job, in that order.
+# targets run in CI alongside their respective platforms.
 lint:
 	cargo clippy --workspace --exclude gibson-web --all-targets
 
@@ -103,10 +103,9 @@ lint-wasm:
 	cargo clippy -p gibson-web --target wasm32-unknown-unknown --all-targets
 
 # The commit-message gate CI runs on a pull request, against the commits this branch adds.
-# Three dots: the range starts at the merge base, so commits from before the convention was
-# adopted are never judged.
+# Exclude everything already on the base, even if it advanced after branching.
 commits:
-	scripts/check-commit-messages.sh $(BASE)...HEAD
+	scripts/check-commit-messages.sh $(BASE)..HEAD
 
 clean:
 	cargo clean

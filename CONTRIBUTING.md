@@ -24,9 +24,25 @@ dev build leaves the workspace's own crates unoptimized (dependencies are alread
 `opt-level = 2` in the root `Cargo.toml`, which is what makes the wgpu stack tolerable to
 build in debug).
 
-Before you push, run `make check`. CI also gates formatting, Clippy on the native
-workspace and on the wasm crate, and the commit messages, each a target of its own:
-`make fmt-check`, `make lint`, `make lint-wasm`, `make commits`.
+Before you push, run `make fmt-check`, `make commits` and `make check`.
+Use `make lint` for native Clippy and `make lint-wasm` for the browser target.
+
+### How CI runs
+
+CI runs once per pull request update, on pushes to `main` and on tags. To test
+a branch before opening a PR, choose **Actions → CI → Run workflow**. A new
+PR commit, title or base change supersedes the previous run. Editing only the
+description leaves the builds alone.
+
+1. Ubuntu checks the PR title and commit subjects, runs `make fmt-check` and
+   lints the workflows with `actionlint`. Fixing a rejected title in GitHub
+   restarts the checks without an empty commit.
+2. The four platform jobs run in parallel after those checks pass. Native
+   Clippy runs with the macOS tests so it sees the Swift bridge. The web job
+   runs Clippy for wasm32 before building the bundle.
+3. On `main`, Pages deploys that same bundle after all four jobs pass.
+   A manual **Pages** run still builds and deploys independently. Tag releases
+   have a separate version and formatting check before creating a draft.
 
 ## Prerequisites
 
@@ -105,7 +121,7 @@ GIBSON_RENDER_PROBE=1 CARGO_PROFILE_DEV_DEBUG=line-tables-only \
 ```
 
 They write 1080p PNGs into `docs/scratch/` (gitignored): the floor from above, a face
-study, a populated frame, the siege waves, panel legibility. `GIBSON_RENDER_PROBE_OUT`
+study, a populated frame, the siege transition, panel legibility. `GIBSON_RENDER_PROBE_OUT`
 redirects the path and `GIBSON_RENDER_CRT` sets the CRT amount.
 
 ## Conventions that will get a pull request sent back
@@ -250,8 +266,7 @@ type(scope): subject
   amendment to the frozen `gibson-types` contract is precisely that case, since every
   crate compiles against it.
 
-CI checks the shape in the `lint` job: only the commits a pull request adds, starting at
-the merge base, so a pull request cannot fail on a message it did not write. It also
+The `preflight` job checks the commits the pull request adds. It also
 checks what a push adds, where the range is `github.event.before..github.sha` (a new or
 force-pushed branch falls back to the pushed commit alone), and the pull request title,
 since a squash merge takes the title as the commit subject. An unknown type or scope is

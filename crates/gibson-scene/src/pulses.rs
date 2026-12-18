@@ -9,7 +9,7 @@
 //! (50 / 25 / 15 / 10 percent weights), a speed drawn normal-fast (220..460 u/s) ~74 % of the
 //! time or from the rare very-fast zip band (700..1500 u/s) ~26 % of the time, a ribbon length
 //! proportional to speed, and an altitude — about 70 % skim the ground lanes (`y` 0.6..2.5)
-//! while the rest fly between the towers at height (`y` uniform 8..=90). Because fast beams
+//! while the rest fly between the towers at height (`y` uniform 8..=36). Because fast beams
 //! respawn sooner (their respawn rate scales with speed), the fraction of beams *present* in a
 //! populated frame skews slower than the spawn split: zips sit at roughly 10-12 % of the pool
 //! (see `ZIP_FRACTION`). Each beam stores its hue *index*, not a color, so when the palette
@@ -26,11 +26,9 @@ const HIGH_FRACTION: f32 = 0.30;
 /// Low beams ride just above the floor (world units).
 const LOW_Y_MIN: f32 = 0.6;
 const LOW_Y_MAX: f32 = 2.5;
-/// High beams streak between the towers: uniform in y up to a sensible ceiling of 90 units
-/// (towers top out at `TOWER_HEIGHT` = 110; overflown flight-path towers are shorter still, so
-/// a 90-unit ceiling keeps zips visibly passing *through* the upper city volume).
+/// The high lane runs below the shortest uncapped roof.
 const HIGH_Y_MIN: f32 = 8.0;
-const HIGH_Y_MAX: f32 = 90.0;
+const HIGH_Y_MAX: f32 = gibson_types::TOWER_HEIGHT_MIN;
 /// Fraction of freshly spawned beams in the rare very-fast "zip" band.
 ///
 /// Note: a beam's respawn rate is proportional to its speed (fast beams cross the grid extent
@@ -265,7 +263,7 @@ mod tests {
             );
             assert!(p.hue < 4);
             hue_count[p.hue as usize] += 1;
-            // Altitude split: low ground lanes or the 8..=90 high band, nothing between.
+            // Altitude split: low ground lanes or the 8..=36 high band, nothing between.
             assert!(
                 (LOW_Y_MIN..=LOW_Y_MAX).contains(&p.y) || (HIGH_Y_MIN..=HIGH_Y_MAX).contains(&p.y),
                 "beam y {} outside the low or high band",

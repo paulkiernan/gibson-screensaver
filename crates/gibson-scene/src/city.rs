@@ -11,11 +11,6 @@ use crate::FlightPath;
 const CITY_SALT: u64 = 0x6A09_E667_F3BC_C909;
 /// Second mixing constant for the grid so two grids never share a stream prefix.
 const GRID_MIX: u64 = 0x9E37_79B9_7F4A_7C15;
-/// Bias exponent of the per-tower height draw: `44 + 66*u^0.35`. u^0.35 concentrates mass
-/// near 1, so the skyline is predominantly tall (about 82 % of towers exceed 80 units,
-/// median ≈ 96) with a minority stepping down toward `TOWER_HEIGHT_MIN` (44) — the film's
-/// canyon profile.
-const HEIGHT_BIAS: f32 = 0.35;
 /// Horizontal half-extent (world units) of the flight-path overflight keep-out: the true
 /// 12-unit footprint (`TOWER_WIDTH / 2` = 6) expanded by a clean 2.0-unit margin, so a path
 /// sample grazing a tower's shoulder still caps that tower. The emitted/tested AABB keeps the
@@ -62,7 +57,7 @@ pub(crate) struct Visible {
 impl City {
     /// Build the `grid x grid` tower city. Deterministic: the same `(seed, grid)` pair always
     /// yields the identical city, and a later rebuild (settings changed the grid) reproduces it.
-    /// Each tower's base height is drawn here (biased tall); [`City::cap_heights`] then caps
+    /// Each tower's base height is drawn here; [`City::cap_heights`] then caps
     /// overflown towers below the flight path.
     pub(crate) fn new(grid: u32, seed: u64) -> City {
         let half = (grid / 2) as i32;
@@ -79,12 +74,9 @@ impl City {
                 ],
                 top_layer: rng.random_range(0..32u32),
                 anim_phase: rng.random::<f32>(),
-                // Base skyline height: `TOWER_HEIGHT_MIN + (TOWER_HEIGHT - TOWER_HEIGHT_MIN)
-                // * u^0.35` with u uniform in [0, 1): a power draw biased toward the film's
-                // tall canyon (~82 % above 80 units, median ~96, minimum 44). Capped below by
-                // the flight path in `cap_heights`.
-                height: TOWER_HEIGHT_MIN
-                    + (TOWER_HEIGHT - TOWER_HEIGHT_MIN) * rng.random::<f32>().powf(HEIGHT_BIAS),
+                // The flight crests at y=50. A single 3–4:1 prism per site lets the camera
+                // clear the skyline and see through the lids on the way back down.
+                height: rng.random_range(TOWER_HEIGHT_MIN..TOWER_HEIGHT),
             });
         }
         City { grid, half, towers }

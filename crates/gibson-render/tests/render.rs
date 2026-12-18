@@ -534,7 +534,7 @@ fn tower_height(i: i32, j: i32) -> f32 {
     if u < 0.75 {
         TOWER_HEIGHT * (0.96 + 0.04 * hash01(i + 13, j))
     } else {
-        TOWER_HEIGHT_MIN + 44.0 * hash01(i, j + 7)
+        TOWER_HEIGHT_MIN + (TOWER_HEIGHT - TOWER_HEIGHT_MIN) * hash01(i, j + 7)
     }
 }
 
@@ -687,7 +687,8 @@ fn tower_height_controls_extent() {
         height,
         siege_t: 0.0,
     };
-    let towers = [mk(-24.0, TOWER_HEIGHT_MIN), mk(24.0, TOWER_HEIGHT)];
+    // Exercise both one-band and multi-band inputs independently of the city generator.
+    let towers = [mk(-24.0, 44.0), mk(24.0, 110.0)];
     let frame = empty_frame(1.0, pose, &s, &towers, &[]);
     let (w, h, rgba) = r.render_to_rgba(&frame).expect("height render");
     let wu = w as usize;
@@ -1084,7 +1085,11 @@ fn siege_t_blends_each_tower_toward_the_siege_palette() {
         Some(r) => r,
         None => return,
     };
-    let pose = camera([0.0, 55.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]);
+    let pose = camera(
+        [0.0, TOWER_HEIGHT * 0.5, 0.0],
+        [0.0, 0.0, -1.0],
+        [0.0, 1.0, 0.0],
+    );
     let render = |r: &mut Renderer, ts: [f32; 3]| -> Vec<u8> {
         let towers = siege_row(ts);
         let frame = empty_frame(1.0, pose, &s, &towers, &[]);
@@ -1151,14 +1156,18 @@ fn siege_t_blends_each_tower_toward_the_siege_palette() {
 #[test]
 fn siege_zero_leaves_the_frames_palette_alone() {
     let s = settings();
-    // Black floor (an empty cell draws nothing in any palette), and the camera looks up: the only
+    // Black floor (an empty cell draws nothing in any palette), and a level camera: the only
     // thing that can change a pixel is the tower's own palette entries.
     let f = synthetic_floor(|_, _| [0, 0, 0, 0]);
     let mut r = match renderer_with_floor(320, 240, &s, &f) {
         Some(r) => r,
         None => return,
     };
-    let pose = camera([0.0, 55.0, 0.0], [0.0, 0.766, -0.643], [0.0, 0.643, 0.766]);
+    let pose = camera(
+        [0.0, TOWER_HEIGHT * 0.5, 0.0],
+        [0.0, 0.0, -1.0],
+        [0.0, 1.0, 0.0],
+    );
     let render = |r: &mut Renderer, palette: Palette, siege_t: f32| -> Vec<u8> {
         let tower = TowerInstance {
             position: [0.0, 0.0, -90.0],
@@ -1171,7 +1180,13 @@ fn siege_zero_leaves_the_frames_palette_alone() {
             siege_t,
         };
         let mut frame = empty_frame(1.0, pose, &s, std::slice::from_ref(&tower), &[]);
-        frame.palette = palette;
+        // Both renders must share the same atmosphere. Only the tower material changes.
+        frame.palette = Palette {
+            tower_body: palette.tower_body,
+            tower_text: palette.tower_text,
+            highlight: palette.highlight,
+            ..Palette::NORMAL
+        };
         r.render_to_rgba(&frame).expect("palette render").2
     };
     let sieged = render(&mut r, Palette::SIEGE, 0.0);
@@ -1197,7 +1212,7 @@ fn tower_base_glows_and_is_more_opaque_than_the_top() {
     let (w, h) = (480usize, 270usize);
     // A short tower 90 units down the lane: the whole shaft is in frame from a level camera, the
     // roof face is a thin sliver at the very top, and the distance haze -- which is *not*
-    // height-dependent -- stays out of it entirely (haze starts at 120 units).
+    // height-dependent in colour -- is shared by both bands.
     let short = TowerInstance {
         position: [0.0, 0.0, -90.0],
         anim_phase: 0.25,
@@ -1208,7 +1223,11 @@ fn tower_base_glows_and_is_more_opaque_than_the_top() {
         height: TOWER_HEIGHT_MIN,
         siege_t: 0.0,
     };
-    let level = camera([0.0, 22.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]);
+    let level = camera(
+        [0.0, TOWER_HEIGHT_MIN * 0.5, 0.0],
+        [0.0, 0.0, -1.0],
+        [0.0, 1.0, 0.0],
+    );
     // Bands: the lowest fifth of the shaft and the 20..40% band under the top. Both stay clear of
     // the tower's silhouette edges, of the roof face (which is a sliver at the very top from any
     // camera above the tower) and of the top rim, all of which carry bright rim light that has
@@ -1695,7 +1714,7 @@ fn probe_face_study() {
         Some(r) => r,
         None => return,
     };
-    let heights = [44.0f32, TOWER_HEIGHT, 76.0];
+    let heights = [44.0f32, 110.0, 76.0];
     let xs = [45.0f32, 105.0, 165.0];
     let mut towers = Vec::new();
     for k in 0..3 {
@@ -1895,10 +1914,8 @@ fn probe_populated_frame() {
     eprintln!("wrote {}", out.display());
 }
 
-/// Write `docs/scratch/siege-wave.png` (1920x1080): the populated lane with a siege rolling
-/// through it -- `siege_t` rises with distance from a seed tower, so the shot shows normal, half
-/// and fully sieged towers side by side. `GIBSON_RENDER_CRT` sets the CRT amount. Gated like the
-/// other probes.
+/// Write a mixed skyline to `docs/scratch/siege-wave.png`. This renderer fixture exercises
+/// independent tower colours. The scene tests cover the timing and ordering of failures.
 #[test]
 fn probe_siege_wave() {
     if std::env::var("GIBSON_RENDER_PROBE").ok().as_deref() != Some("1") {
@@ -1924,18 +1941,9 @@ fn probe_siege_wave() {
         None => return,
     };
     let (mut towers, pulses, pose) = populated_frame();
-    // A siege front rolling up the canyon towards the camera, with each tower on its own clock.
-    // The wave is radial from the camera and spends its whole ramp inside the near field: past
-    // 220 units the distance fog has taken over and a tower reads as atmosphere (a blue haze)
-    // rather than as a building, so a front pushed further out would show no colour at all. Each
-    // tower also carries a per-tower jitter, so neighbours sit at visibly different points of the
-    // flip instead of in tidy rings.
-    let eye = (pose.position[0], pose.position[2]);
-    for t in towers.iter_mut() {
-        let d = ((t.position[0] - eye.0).powi(2) + (t.position[2] - eye.1).powi(2)).sqrt();
-        let front = (d - 60.0) / 70.0;
-        let jitter = hash01((t.position[0] / 30.0) as i32, (t.position[2] / 30.0) as i32) - 0.5;
-        t.siege_t = (front + jitter * 0.6).clamp(0.0, 1.0);
+    for tower in &mut towers {
+        let onset = hash01(tower.position[0] as i32, tower.position[2] as i32);
+        tower.siege_t = ((0.5 - onset) / 0.025).clamp(0.0, 1.0);
     }
     let frame = empty_frame(1.5, pose, &s, &towers, &pulses);
     let (w, h, rgba) = r.render_to_rgba(&frame).expect("siege wave render");
@@ -2169,7 +2177,11 @@ fn probe_siege_towers() {
         None => return,
     };
     let towers = siege_row([0.0, 0.5, 1.0]);
-    let pose = camera([0.0, 55.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]);
+    let pose = camera(
+        [0.0, TOWER_HEIGHT * 0.5, 0.0],
+        [0.0, 0.0, -1.0],
+        [0.0, 1.0, 0.0],
+    );
     let frame = empty_frame(1.5, pose, &s, &towers, &[]);
     let (w, h, rgba) = r.render_to_rgba(&frame).expect("siege tower render");
     let out = probe_out("siege-towers.png");
