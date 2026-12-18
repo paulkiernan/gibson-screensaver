@@ -226,7 +226,7 @@ bash /path/to/repo/platform/linux/smoke-test.sh /usr/bin/gibson-screensaver
 
 This host is tested on real hardware - Arch, an NVIDIA GTX 1080 with the
 proprietary 580.159.04 driver, and the real `xscreensaver` daemon - and CI
-smoke-tests it under Xvfb on every push; the setup and the numbers are in
+smoke-tests it under Xvfb. The setup and the numbers are in
 [platform/linux/README.md](../../platform/linux/README.md).
 
 **5. Regenerate `.SRCINFO` once more and push.**

@@ -33,7 +33,7 @@ activation; the values are the same ones documented in the project README.
 ## Status
 
 I've run this host on Windows and it works, and CI builds and tests the binary
-on every push.
+for pull requests, main and tags.
 
 One thing worth knowing: the renderer is shared with every other host
 and gets exercised constantly, but the Windows-specific plumbing - the `/s`,
