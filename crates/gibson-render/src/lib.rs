@@ -336,6 +336,7 @@ fn upload_atlas(
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
     );
     let bpr = atlas.width * 4;
@@ -440,6 +441,7 @@ fn upload_floor(
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
     );
     queue.write_texture(
@@ -509,6 +511,7 @@ impl Renderer {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("gibson-device"),
+                default_queue: Default::default(),
                 required_features,
                 // Keep every resource shape inside the WebGL2 envelope so the same pipelines
                 // work on the downlevel web target... but let the resolution limits come from
@@ -544,7 +547,7 @@ impl Renderer {
                 .formats
                 .iter()
                 .copied()
-                .find(|f| f.is_srgb())
+                .find(|f| f.has_srgb_suffix())
                 .unwrap_or(caps.formats[0]);
             let alpha_mode = caps
                 .alpha_modes
@@ -1035,7 +1038,7 @@ impl Renderer {
         let scene_srgb = if crt_on {
             false
         } else {
-            final_format.is_srgb()
+            final_format.has_srgb_suffix()
         };
         let uniform = FrameUniform::new(
             vp,
@@ -1046,7 +1049,7 @@ impl Renderer {
                 height: self.height,
                 scene: (self.render_width, self.render_height),
                 scene_srgb,
-                final_srgb: final_format.is_srgb(),
+                final_srgb: final_format.has_srgb_suffix(),
             },
         );
         self.queue

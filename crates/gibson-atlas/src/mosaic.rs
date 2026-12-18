@@ -25,7 +25,7 @@
 //! is tight and rows fill their full width, matching the film's very dense, fine text.
 
 use rand::rngs::StdRng;
-use rand::Rng;
+use rand::RngExt;
 
 use crate::layout::{self, Block, MONO_PITCH};
 use crate::text::{Advance, GlyphCache, MONO, MONO_ADV, MONO_PX};

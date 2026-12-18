@@ -5,7 +5,7 @@
 
 use gibson_types::CameraPose;
 use glam::Vec3;
-use rand::{rngs::StdRng, Rng, SeedableRng};
+use rand::{rngs::StdRng, RngExt, SeedableRng};
 
 use crate::city::{City, Visible};
 

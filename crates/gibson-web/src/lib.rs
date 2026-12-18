@@ -302,7 +302,7 @@ fn layout(window: &Window, canvas: &HtmlCanvasElement, render_scale: f32) -> (u3
 
 /// Name the backend wgpu is using, for the startup log line.
 ///
-/// `gibson-core` requests `Backends::BROWSER_WEBGPU | GL` on wasm. In wgpu 30 an instance with
+/// `gibson-core` requests `Backends::BROWSER_WEBGPU | GL` on wasm. An instance with
 /// the WebGPU backend flag can only produce WebGPU adapters while `navigator.gpu` exists;
 /// without it the instance falls back to the WebGL2 adapter. So backend choice is exactly
 /// `navigator.gpu` presence.

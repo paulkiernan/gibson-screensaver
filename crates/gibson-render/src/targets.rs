@@ -79,6 +79,7 @@ impl SceneTargets {
                     format: HDR_FORMAT,
                     usage: color_usage,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
             )
         };
@@ -107,6 +108,7 @@ impl SceneTargets {
                 // Never sampled: the motion-blur pass reprojects from `depth_color` instead.
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
         );
         let depth_color = census.create_texture(
@@ -125,6 +127,7 @@ impl SceneTargets {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
         );
         if width == 0 || height == 0 {
@@ -209,6 +212,7 @@ impl OffscreenTarget {
                 format: OFFSCREEN_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());

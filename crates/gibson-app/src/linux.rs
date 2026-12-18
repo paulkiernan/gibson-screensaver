@@ -99,7 +99,7 @@ unsafe fn drive(
         (xlib.XVisualIDFromVisual)(attrs.visual)
     };
 
-    // Raw Xlib handles for the wgpu surface. `wgpu::rwh` is wgpu 30's own
+    // Raw Xlib handles for the wgpu surface. `wgpu::rwh` is wgpu's own
     // raw-window-handle re-export, so the handle types match exactly what
     // `create_surface_unsafe` consumes.
     let display_handle = wgpu::rwh::DisplayHandle::borrow_raw(wgpu::rwh::RawDisplayHandle::Xlib(

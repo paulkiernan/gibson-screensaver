@@ -73,8 +73,7 @@ pub fn run(cli: &Cli) -> Result<(), String> {
     let mut encoder = png::Encoder::new(BufWriter::new(file), w, h);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Best);
-    encoder.set_adaptive_filter(png::AdaptiveFilterType::Adaptive);
+    encoder.set_compression(png::Compression::High);
     let mut writer = encoder
         .write_header()
         .map_err(|e| format!("png header: {e}"))?;

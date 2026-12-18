@@ -3,7 +3,7 @@
 
 use gibson_types::{CameraPose, FOG_END, TOWER_HEIGHT, TOWER_HEIGHT_MIN, TOWER_WIDTH};
 use glam::Vec3;
-use rand::{rngs::StdRng, Rng, SeedableRng};
+use rand::{rngs::StdRng, RngExt, SeedableRng};
 
 use crate::FlightPath;
 
