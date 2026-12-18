@@ -63,43 +63,42 @@ just skips the assets you didn't download.
 
 ### macOS
 
-Needs macOS 14 or newer. Homebrew is the easy way and gives you a real
-uninstall:
+On macOS 14 or later, install with Homebrew:
 
-```bash
-brew tap paulkiernan/tap
-brew trust paulkiernan/tap        # Homebrew 6 wants this once for third-party taps
-brew install --cask gibson-screensaver
-
-xattr -dr com.apple.quarantine "$HOME/Library/Screen Savers/Gibson.saver"
-killall legacyScreenSaver 2>/dev/null || true
+```sh
+brew install --cask paulkiernan/tap/gibson-screensaver
 ```
 
-(If `brew trust` says it isn't a command, you're on an older Homebrew and can
-skip it.)
+To update an existing installation, run
+`brew upgrade --cask paulkiernan/tap/gibson-screensaver`.
 
-Or by hand - download `Gibson.saver.zip` and `SHA256SUMS`, then:
+The full name [trusts only this cask](https://docs.brew.sh/Tap-Trust).
+Homebrew verifies the ZIP against its pinned checksum. To install manually,
+verify `Gibson.saver.zip` against `SHA256SUMS` as described above, then run:
 
-```bash
-shasum -a 256 -c --ignore-missing SHA256SUMS
-unzip Gibson.saver.zip
-cp -R Gibson.saver "$HOME/Library/Screen Savers/"
-xattr -dr com.apple.quarantine "$HOME/Library/Screen Savers/Gibson.saver"
-killall legacyScreenSaver 2>/dev/null || true
+```sh
+ditto -x -k Gibson.saver.zip "$HOME/Library/Screen Savers/"
 ```
 
-Then pick **The Gibson** in System Settings > Wallpaper > Screen Saver.
+Choose **The Gibson** in System Settings → Wallpaper → Screen Saver.
+Starting with 2.1.3, official screen saver releases are signed with Developer ID
+and notarized by Apple. Leave quarantine in place.
 
-About that `xattr` line, because it trips everyone up: the bundle is signed but
-not notarized (no Apple Developer ID here), and macOS quarantines anything a
-browser downloaded. A `.saver` runs inside the screen-saver process, not as an
-app, so there's no "Open Anyway" button - it just silently never draws. Clearing
-the quarantine flag is what fixes it, and the signature still checks out
-afterwards. That's also why the cask lives in my own tap rather than
-`homebrew/cask`, which requires notarization.
+<details>
+<summary>Older downloads through 2.1.2</summary>
 
-Uninstall with `brew uninstall --cask gibson-screensaver`, `make uninstall-saver`,
-or just delete the bundle from `~/Library/Screen Savers/`.
+For these ad-hoc builds, macOS can list the saver but silently
+block it from drawing. Homebrew prints a warning for these builds. If you've
+verified the download and trust it, clear quarantine on this bundle only:
+
+```sh
+xattr -dr com.apple.quarantine "$HOME/Library/Screen Savers/Gibson.saver"
+```
+
+</details>
+
+To uninstall, run `brew uninstall --cask paulkiernan/tap/gibson-screensaver`
+or delete the manually installed bundle from `~/Library/Screen Savers/`.
 
 ### Windows
 
@@ -153,7 +152,7 @@ swayidle -w timeout 600 'gibson-screensaver --fullscreen' resume 'pkill gibson-s
 ```
 
 This host is tested on real hardware (Arch, an NVIDIA GTX 1080, and the real
-`xscreensaver` daemon), and CI smoke-tests it under Xvfb on every push. The
+`xscreensaver` daemon), and CI smoke-tests it under Xvfb. The
 numbers and the setup are in [platform/linux/README.md](platform/linux/README.md).
 
 ### Just the desktop app
@@ -249,8 +248,9 @@ for a universal macOS saver add the `aarch64-apple-darwin` and
 The macOS saver needs only the Command Line Tools, not Xcode: the Makefile
 compiles the Rust core to a staticlib, links it into a Swift dylib with
 `swiftc`, `lipo`s the slices together, wraps a `.saver` bundle and ad-hoc
-signs it. CI builds and tests every host on every push, and pushing a bare
-semver tag (`2.1.2`, no `v`) publishes all of them as a release with checksums.
+signs it. The [release workflow](packaging/homebrew/README.md) signs
+and notarizes the finished saver with Developer ID. CI builds and tests
+every host for pull requests, pushes to `main` and tags. Pushing a bare semver tag (`2.1.3`, no `v`) publishes all of them as a release with checksums.
 There's more - the crate map, the conventions, how to bump Rust - in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -265,22 +265,24 @@ text panels: dense mosaics of hex dumps, numeric columns, keyword rows and bar
 glyphs in IBM Plex Mono, and a few hero directory listings in Michroma (the
 Eurostile-Extended lookalike the film used) whose entries light up
 individually. `gibson-floor` lays out a toroidal 96x96 circuit board where
-each tower footprint is an IC package with its own pin ring, and nets are
-routed between towers octilinearly - a 45-degree jog is cheaper than a right
-angle, like a real board - with bus bundles, power rails, ground pours, vias
-and silkscreen.
+each tower footprint is an IC package with its own pin ring. The nets favour
+straight runs and rounded right-angle turns. Short diagonal
+jogs let a trace squeeze past an obstacle. Violet tracks and square contacts
+stand out against the black floor.
 
-**The city** is a `grid x grid` array of towers standing in the lanes of the
-2015 world grid: instanced translucent glass boxes 12 units wide and 44–110
-tall, drawn double-sided so the text on the far face bleeds through. Each text
-block clears and redraws top-down on its own clock, occasionally one on a
-nearby tower flares in the palette's highlight colour, and pulses run down the
-lanes.
+**The city** is a `grid x grid` array of translucent towers, 12 units wide
+and 36–48 tall. The far face shows faintly through the glass. Each text
+block clears and redraws top-down on its own clock, nearby blocks flare in
+the highlight colour, and pulses run down the lanes.
 
-**The camera** follows a closed flight path rescued from the 2015 C++
-waypoints, banking with a low-passed yaw rate that drives a smoothed roll -
-that bit came over from the SceneKit saver fork, which is what got me to do
-this rewrite at all.
+**In siege mode** the city stays blue for two seconds. Towers then dim and
+turn orange independently over about 24 seconds on the default grid. The
+seed fixes the order for repeatable flights. Cycle mode gives each attack
+and recovery a fresh order.
+
+**The camera** follows the 2015 C++ waypoints, banking into turns with a
+smoothed roll from the SceneKit saver fork. As it clears the rooftops it
+pitches down to show the teal glass tops and the board between them.
 
 **The frame** renders at `render_scale` into a 16-bit float target: floor,
 towers, pulses, then a bloom chain, motion blur by reprojecting against the

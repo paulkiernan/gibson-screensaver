@@ -27,7 +27,7 @@ repository — see [How to compare](#how-to-compare).
 ## Observed towers
 
 - Tall square prisms, roughly **3–5 : 1 height:width**, **translucent tinted
-  glass**. The working model uses a 12 × 38 × 12-unit box (≈3.2 : 1).
+  glass**. The model uses a 12-unit square base and heights of 36–48 units (3–4 : 1).
 - Text appears on **all faces and is visible through the body** — back-face
   text bleeds through the translucent glass, so faces must render double-sided
   with the body at partial opacity.
@@ -67,12 +67,6 @@ The atlas generator draws from a longer in-universe list for variety, adding:
 - Background is pure black; everything is emissive — no shadows or lighting.
 - Pulses read white-cyan (blooming).
 
-Shader-side HDR constants (base color × multiplier) that back these looks:
-tower body `(0.055, 0.165, 0.415, 0.35)`, text `(0.28, 0.91, 1.0) × 1.8`,
-highlight `(0.75, 0.38, 1.0) × 2.5`, trace `(0.36, 0.25, 0.91) × 1.6`, pad
-`(0.64, 0.55, 1.0) × 1.6`, pulse `(0.85, 1.0, 1.0) × 3.0`, haze
-`(0.06, 0.19, 0.63)`.
-
 ## Palette SIEGE ("under attack")
 
 - Text blocks: **orange-red #FF6030**.
@@ -81,9 +75,8 @@ highlight `(0.75, 0.38, 1.0) × 2.5`, trace `(0.36, 0.25, 0.91) × 1.6`, pad
 - Distant towers: brownish red (haze ≈ `(0.25, 0.06, 0.12)` ≈ **#400F1F**).
 - Highlight: warm `(1.0, 0.85, 0.4) ≈ #FFD966`.
 
-Shader-side HDR constants: text `(1.0, 0.38, 0.19) × 1.8`, trace
-`(0.62, 0.75, 1.0) × 1.2`, pad `(0.85, 0.9, 1.0) × 1.2`, pulse
-`(1.0, 0.9, 0.8) × 3.0`.
+The colours above describe the film reference. See [the palette definitions](../crates/gibson-types/src/lib.rs)
+for the linear colours used before blending, bloom and tone mapping.
 
 ## Camera and effects
 
@@ -125,20 +118,31 @@ and the Chiang/Field interviews.
 
 ## How to compare
 
+Compare the same flight at seed 7 in 2.1.3 (left) and the revised renderer
+(right). The [lane pass](screenshots/comparison/lane.jpg) shows the tower
+faces at 12 seconds. The [overhead](screenshots/comparison/overhead.jpg) and
+[portrait](screenshots/comparison/portrait.jpg) views show the floor at
+32.4 seconds. For siege timing, [watch towers fail](screenshots/comparison/failures.webp)
+from 8 to 14 seconds or [compare the skyline at 15 seconds](screenshots/comparison/attack.jpg).
+
 Generate stills from the running engine, then eyeball them side by side with
 the references above:
 
 ```sh
 cargo run --release -p gibson-app \
-  -- --snapshot docs/screenshots/lane.png --size 1920x1080 --time 12
+  -- --snapshot docs/screenshots/lane.png --size 1920x1080 --seed 7 --time 12
 cargo run --release -p gibson-app \
-  -- --snapshot docs/screenshots/overhead.png --size 1920x1080 --time 41
+  -- --snapshot docs/screenshots/overhead.png --size 1920x1080 --seed 7 --time 32.4
 cargo run --release -p gibson-app \
-  -- --snapshot docs/screenshots/siege.png --size 1920x1080 --palette siege --time 12
+  -- --snapshot docs/screenshots/siege.png --size 1920x1080 --palette siege --seed 7 --time 33.6
 ```
 
 `--palette normal|siege|cycle` selects the palette mode; the frame captures
-were graded at 1080p, so grade at the same resolution. Checks:
+were graded at 1080p, so grade at the same resolution.
+Use `--palette siege --seed 7 --time 15` to check that failed and intact
+towers appear side by side.
+
+Checks
 
 - text blooms without washing out and stays legible;
 - floor traces are violet (NORMAL) on black with visible rounded elbows, pads

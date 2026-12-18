@@ -88,7 +88,7 @@ I've run this host on real hardware - Arch Linux with a GeForce GTX 1080 on
 NVIDIA's 580.159.04 driver, in a KDE/Wayland session with XWayland - and under
 the real `xscreensaver` daemon rather than a stub: the daemon forks the hack
 onto a window of its own, and the hack adopts it and draws. CI runs the same
-smoke test under Xvfb on every push, which is what catches regressions. Not
+smoke test under Xvfb for pull requests, main and tags. Not
 covered: multi-GPU and Optimus-style hybrid setups, real multi-head
 Xinerama/RANDR layouts, and non-NVIDIA drivers on real hardware. If it fails on
 your machine, report the `RUST_LOG=info XSCREENSAVER_WINDOW=<xid>

@@ -12,7 +12,7 @@ surface worth reporting against:
 | --- | --- | --- |
 | The C ABI boundary | `crates/gibson-ffi`, header at `platform/macos/include/gibson_ffi.h` | The Swift screen saver passes raw `void*` view handles and integers across the FFI. Handles are tracked in a process-wide registry and every entry point is wrapped in `catch_unwind`, so a use-after-free or a panic crossing the boundary is a bug worth a report. |
 | OS-supplied arguments | `--window-id <xid>` and `$XSCREENSAVER_WINDOW` (Linux), `/s`, `/p <hwnd>`, `/c` (Windows) | These arrive from xscreensaver or the Windows display applet rather than from a person. A malformed or hostile value should be rejected, not trusted. |
-| The macOS bundle | `platform/macos/Makefile`, the packaged `Gibson.saver` | What ends up inside the bundle, and how it is signed, decides what the screen-saver process loads. The bundle is ad-hoc signed and not notarized; the download instructions in the README cover clearing the quarantine flag. |
+| The macOS bundle | `platform/macos/Makefile`, the packaged `Gibson.saver` | What ends up inside the bundle, and how it is signed, decides what the screen-saver process loads. Local builds and release 2.1.2 use ad-hoc signatures. [Release signing](packaging/homebrew/README.md) verifies the packaged bundle and its notarization ticket when enabled. |
 | Web build query parameters | `crates/gibson-web` | Every setting can be set from the URL. Values are clamped to legal ranges on load, so a bad one cannot put the renderer out of bounds - but the wasm runs in the page's origin, so anything that escaped that clamping would matter. |
 | The settings file | `gibson.toml`, parsed by `gibson-app` | A malformed or hostile file should be rejected or defaulted, never panic. Unknown keys are ignored and every value is clamped; a file that crashes the desktop host is a bug. |
 
@@ -24,9 +24,9 @@ external. The wasm renderer itself makes no network requests at all.
 
 - A crash, hang, black screen, or wrong-looking render. Those are bugs, and the issue
   templates will get them to the right place faster than an advisory.
-- macOS Gatekeeper refusing a downloaded build. The bundle is not notarized by design -
-  there is no paid developer account behind this project - and the README's
-  `xattr -dr com.apple.quarantine` step is the supported answer.
+- Gatekeeper refusing an ad-hoc build such as 2.1.2. See the [macOS instructions](README.md#macos).
+  If a release advertised as notarized fails verification, leave quarantine in
+  place and report the version and checksum.
 - Release downloads: check them against `SHA256SUMS` on the release, as the README
   describes.
 - A GPU driver or browser that refuses the renderer. Unsupported or blocklisted graphics

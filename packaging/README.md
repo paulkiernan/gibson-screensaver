@@ -6,7 +6,7 @@ submitted; two further channels need no files at all and are at the end.
 
 ## The release these files pin
 
-Every file here pins release **`2.1.1`**, published 2026-09-11. A release is
+The [Homebrew tap](https://github.com/paulkiernan/homebrew-tap) tracks the latest stable release automatically. A release is
 created by pushing a bare-semver tag, which runs `.github/workflows/release.yml`
 and publishes these assets - the list in that workflow's `RELEASE_ASSETS` is the
 single source of truth, so if an asset is ever renamed, every file in this
@@ -22,7 +22,7 @@ directory needs a matching edit:
 | `SHA256SUMS` | the hash source for the Scoop and Homebrew manifests |
 
 The AUR gets **two** packages. `aur/PKGBUILD` builds from the **tag tarball**
-(`.../archive/refs/tags/2.1.1.tar.gz`), not from
+(`.../archive/refs/tags/2.1.2.tar.gz`), not from
 `gibson-screensaver-linux-x86_64.tar.gz`, and that is what lets it take the bare
 name `gibson-screensaver`: the AUR reserves `-bin` for packages built from
 prebuilt deliverables when the sources are available, and here they are.
@@ -39,9 +39,8 @@ worth publishing, is in
 2. **Scoop, personal bucket** - [`scoop/`](scoop/). No review, no code-signing
    gate, no admin rights for the default install, and the manifest goes live the
    moment a two-file repository is pushed.
-3. **Homebrew, personal tap** - [`homebrew/`](homebrew/). Same shape - a tap is a
-   GitHub repository, so there is no review - but the cask's url and digest need
-   the release to exist first (it does).
+3. **Homebrew** - the [personal tap](homebrew/) verifies the stable release,
+   then updates its cask. See the runbook for signing and release checks.
 4. **AUR, source package** - [`aur/`](aur/). The largest audience for a Linux
    screensaver, and the only channel here whose package other people will
    rebuild. Build it in a clean chroot and read `namcap`'s output before pushing;
@@ -58,10 +57,8 @@ need something that does not exist yet:
   and this manifest's install/uninstall scripts have never run. Ship the personal
   bucket, collect real reports, then submit. Details in
   [`scoop/README.md`](scoop/README.md).
-- **`homebrew/cask`**: blocked by two independent requirements - notarization,
-  and the notability thresholds for a self-submission (90 forks, 90 watchers or
-  225 stars; the repository has 17/3/1). Both are explained in
-  [`homebrew/README.md`](homebrew/README.md).
+- **`homebrew/cask`** - run the [submission checks](homebrew/README.md#official-catalogue)
+  once a notarized release ships and the project meets the notability criteria.
 
 ## Channels not pursued
 
@@ -83,11 +80,8 @@ Submission form: <https://www.screensaversplanet.com/about/submit>
 Send `Gibson.saver.zip` (7.0 MiB, well under their 100 MB limit) and, since the
 form invites them, a screenshot. Their rules are that the file contains no adware
 or viruses and that the submitter has the right to distribute it - both true here,
-GPL-3.0-or-later and the project's own source. Say in the submission note that the
-saver is ad-hoc signed and not notarized, so a downloaded copy needs one
-`xattr -dr com.apple.quarantine` command before it will draw: their reviewers do
-check downloads, and it is better they hear it from us than conclude the saver is
-broken. Include the GitHub release link as the canonical download too, so future
+GPL-3.0-or-later and the project's own source. For an ad-hoc build, include the
+macOS warning from the release instructions. Include the GitHub release link as the canonical download too, so future
 versions track there.
 
 ### `awesome-macos-screensavers`
@@ -127,7 +121,7 @@ On a new tag, in one pass:
 ```sh
 # AUR - source package
 cd <aur clone>
-# editor: pkgver=2.1.1, pkgrel=1
+# editor: pkgver=2.1.2, pkgrel=1
 updpkgsums
 makepkg --printsrcinfo > .SRCINFO
 # AUR - bin package, in its own clone (pkgver in one place, both digests refreshed)
@@ -138,7 +132,8 @@ makepkg --printsrcinfo > .SRCINFO
 # Scoop (on Windows, in the bucket clone)
 .\bin\checkver.ps1 gibson-screensaver -u
 
-# Homebrew cask: bump version and sha256 together, sha256 from the release's SHA256SUMS
+# Homebrew updates automatically. Verify after the tap workflow runs.
+brew livecheck --cask paulkiernan/tap/gibson-screensaver
 ```
 
 Every digest in these files was measured from the published asset, not copied
@@ -148,7 +143,3 @@ common way an AUR page goes stale. The tag and the `[workspace.package]` version
 in `Cargo.toml` are asserted equal by the release workflow's guard job, and the
 tag has no `v` prefix, so the version string in all three manifests is the tag
 verbatim.
-
-None of this can be built or installed on the machine it was prepared on: no Arch
-Linux, no pacman, no makepkg, no Windows, no Homebrew tap - which is why each
-subdirectory's README is careful about what has actually been run.

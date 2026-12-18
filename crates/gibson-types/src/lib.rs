@@ -11,8 +11,8 @@
 //! - Right-handed Y-up world (legacy Irrlicht was left-handed; z was negated on import).
 //! - Grid pitch `TOWER_PITCH` = 30 units; tower base centers sit at `x ≡ 15 (mod 30)`,
 //!   `z ≡ 0 (mod 30)`; the lanes between them run along `x ≡ 0` and `z ≡ 15`.
-//! - Tower footprint: `TOWER_WIDTH × TOWER_HEIGHT × TOWER_WIDTH` (12 × 110 × 12) at most; per-
-//!   tower heights range `TOWER_HEIGHT_MIN..=TOWER_HEIGHT` (44..=110), base on y = 0.
+//! - Tower footprint: `TOWER_WIDTH × TOWER_HEIGHT × TOWER_WIDTH` (12 × 48 × 12) at most; per-
+//!   tower heights range `TOWER_HEIGHT_MIN..=TOWER_HEIGHT` (36..=48), base on y = 0.
 //! - Colors are HDR linear values, pre-multiplied by intensity where noted.
 
 /// Grid pitch in world units; towers are placed every 30 units.
@@ -21,9 +21,9 @@ pub const TOWER_PITCH: f32 = 30.0;
 pub const TOWER_WIDTH: f32 = 12.0;
 /// Nominal (tallest) tower box height in world units (base sits on y = 0). Individual towers
 /// carry their own height in [`TowerInstance::height`], drawn from `TOWER_HEIGHT_MIN..=TOWER_HEIGHT`.
-pub const TOWER_HEIGHT: f32 = 110.0;
-/// Shortest tower in the skyline (world units); the film's towers form a ~8-10:1 canyon.
-pub const TOWER_HEIGHT_MIN: f32 = 44.0;
+pub const TOWER_HEIGHT: f32 = 48.0;
+/// Shortest tower before flight-path clearance caps (three times the footprint width).
+pub const TOWER_HEIGHT_MIN: f32 = 36.0;
 
 /// Floor tile edge length in world units (one tile = 96 × 96 cells).
 pub const FLOOR_TILE_UNITS: f32 = 240.0;
@@ -205,8 +205,8 @@ impl Palette {
         // film value so glyphs stay bright, green/blue carry the hue.
         tower_text: [0.10, 0.84, 0.92],
         highlight: [0.75 * 2.5, 0.38 * 2.5, 1.0 * 2.5],
-        floor_trace: [0.36 * 1.6, 0.25 * 1.6, 0.91 * 1.6],
-        floor_pad: [0.64 * 1.6, 0.55 * 1.6, 1.0 * 1.6],
+        floor_trace: [0.18, 0.076, 0.76],
+        floor_pad: [0.49, 0.36, 0.97],
         pulse: [0.85 * 3.0, 1.0 * 3.0, 1.0 * 3.0],
         // Beam glows: mostly the white-cyan above, then bright green "zip" lasers, electric
         // blue, and magenta accents.
@@ -226,17 +226,15 @@ impl Palette {
     /// [`TowerInstance::siege_t`], so a siege rolls through the city one tower at a time
     /// rather than switching the whole skyline at once.
     pub const SIEGE: Palette = Palette {
-        // Body #6A1040: sRGB bytes (106,16,64) -> linear (0.144, 0.004, 0.052). Dark magenta
-        // glass (was ~2x too bright, washing everything pink) so the orange-red text reads
-        // against dark towers like the film's siege look.
-        tower_body: [0.15, 0.01, 0.06, 0.30],
+        // Deep wine glass keeps the amber print distinct through overlapping faces.
+        tower_body: [0.067, 0.006, 0.048, 0.30],
         // Text #FF6030 -> linear is (1.0, 0.117, 0.0146) (green 0.376 sRGB uses the power
         // branch: (0.376+0.055)/1.055)^2.4 = 0.117, not 0.029). x1.25 lifts the hot cores; the
         // full green keeps the glyphs orange rather than crimson.
         tower_text: [1.0 * 1.25, 0.117 * 1.25, 0.0146 * 1.25],
         highlight: [1.0 * 2.5, 0.85 * 2.5, 0.4 * 2.5],
-        // Trace #9FC0FF in linear is ~(0.34, 0.52, 1.0); x1.5 keeps them icy without clipping.
-        floor_trace: [0.34 * 1.5, 0.52 * 1.5, 1.0 * 1.5],
+        // Ice-blue traces and white-blue contacts, with headroom for the socket glow.
+        floor_trace: [0.19, 0.38, 0.88],
         floor_pad: [0.69 * 1.2, 0.78 * 1.2, 1.0 * 1.2],
         pulse: [1.0 * 3.0, 0.9 * 3.0, 0.8 * 3.0],
         // Siege beam glows: warm white most often, amber, hot red, and pale green zips.
@@ -451,12 +449,9 @@ pub struct FrameData<'a> {
     pub camera: CameraPose,
     /// Previous frame's camera pose (motion blur reprojection).
     pub prev_camera: CameraPose,
-    /// Active color palette, and the NORMAL end of the siege blend: in `PaletteMode::Normal`
-    /// it is [`Palette::NORMAL`], and in `PaletteMode::Siege` / `PaletteMode::Cycle` it stays
-    /// [`Palette::NORMAL`] while each tower's [`TowerInstance::siege_t`] selects how far that
-    /// tower has travelled toward [`Palette::SIEGE`]. The renderer therefore needs both
-    /// palettes at once (`Palette::NORMAL` and `Palette::SIEGE` are public consts), not just
-    /// one pre-blended result.
+    /// Floor, haze and pulses follow the global attack progress. Tower body, text and
+    /// highlight are the normal endpoints for each independent [`TowerInstance::siege_t`]
+    /// blend toward [`Palette::SIEGE`].
     pub palette: Palette,
     /// Visible towers, sorted back-to-front, frustum + fog culled.
     pub towers: &'a [TowerInstance],

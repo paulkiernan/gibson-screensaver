@@ -16,7 +16,8 @@ name: Release
 #
 # `workflow_dispatch` runs the same pipeline with `dry_run` defaulting to true,
 # so every platform can be built and checked without creating, filling or
-# publishing a release.
+# publishing a release. Set test_notarization to exercise the real Apple
+# service from main without publishing the built artifacts.
 #
 # Shape: guard -> create-release (draft) -> parallel builds -> finalize
 # (SHA256SUMS + publish). A build that fails leaves a draft release behind and
@@ -24,7 +25,7 @@ name: Release
 # created as a GitHub prerelease, so it never becomes the "Latest release".
 # The toolchain is rust-toolchain.toml's, not this file's: no job below installs one, so a
 # release is built with the same compiler the pull request was linted and tested with. See the
-# note above `jobs` in ci.yml, and "Bumping Rust" in CONTRIBUTING.md.
+# preflight job in ci.yml, and "Bumping Rust" in CONTRIBUTING.md.
 on:
   push:
     # Quoted: `[` is a YAML special character, and GitHub requires a pattern
@@ -40,10 +41,15 @@ on:
         required: false
         type: string
       dry_run:
-        description: "Build every asset but create no release and upload nothing."
+        description: "Build every asset without creating or updating a GitHub release."
         required: false
         type: boolean
         default: true
+      test_notarization:
+        description: "During a dry run on main, also sign the saver and submit it to Apple for notarization."
+        required: false
+        type: boolean
+        default: false
 
 # Least privilege: read by default. Every job that reads or writes a release
 # re-declares `contents: write` (a draft release is only visible to tokens with
@@ -69,7 +75,7 @@ jobs:
   # only place the tag is validated: the `tags:` glob above is a prefilter, not
   # a semver check.
   guard:
-    name: Version guard
+    name: Version and formatting guard
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
@@ -190,6 +196,8 @@ jobs:
           echo "prerelease: $prerelease"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+      - name: Check formatting before creating a draft or building assets
+        run: make fmt-check
 
   create-release:
     name: Create draft release
@@ -230,7 +238,7 @@ jobs:
 
           | Asset | Platform | How to use it |
           | --- | --- | --- |
-          | `Gibson.saver.zip` | macOS 14+ | Screen saver, universal (Apple silicon + Intel). Unzip it, copy the bundle to `~/Library/Screen Savers/`, then clear its quarantine flag - see below. |
+          | `Gibson.saver.zip` | macOS 14+ | Screen saver, universal (Apple silicon + Intel). Unzip it, copy the bundle to `~/Library/Screen Savers/`, then see the macOS notes below. |
           | `gibson-screensaver-macos-universal.tar.gz` | macOS 14+ | Windowed desktop app, universal. Untar it and run `gibson-screensaver-macos-universal/gibson-app`. |
           | `Gibson.scr` | Windows | Screen saver. Save it, then right-click it and choose Install. |
           | `gibson-screensaver-linux-x86_64.tar.gz` | Linux x86_64 | Desktop app, plus the xscreensaver hack with its `gibson-screensaver.xml` descriptor. See `README.txt` inside. |
@@ -246,22 +254,13 @@ jobs:
           `--ignore-missing` verifies whichever assets you actually downloaded, and still fails if none
           of them match. Drop it for a hard failure on anything absent.
 
-          **macOS:** neither the screen saver nor the desktop app is notarized, so macOS quarantines a
-          downloaded copy. A quarantined `.saver` is worse than a blocked app: it appears in the list
-          and then silently never draws, because a screen saver is loaded inside the system's
-          screen-saver process rather than launched as an app, so there is no Open-anyway dialog and no
-          Privacy & Security prompt for it. The flag lands on nested files as well, so clearing it
-          non-recursively is not enough:
+          **macOS screen saver** — signed with Developer ID and notarized by Apple.
+          Leave quarantine in place. Select **The Gibson** in System Settings → Wallpaper → Screen Saver.
+          The [macOS installation notes](https://github.com/paulkiernan/gibson-screensaver#macos)
+          also cover installation and upgrades through Homebrew.
 
-          ```sh
-          unzip Gibson.saver.zip
-          cp -R Gibson.saver "$HOME/Library/Screen Savers/"
-          xattr -dr com.apple.quarantine "$HOME/Library/Screen Savers/Gibson.saver"
-          killall legacyScreenSaver 2>/dev/null || true
-          ```
-
-          Then choose "The Gibson" under System Settings > Wallpaper > Screen Saver. For the desktop
-          app, clear the flag on the extracted binary before the first run:
+          **macOS desktop app** — this separate executable is ad-hoc signed. If you trust
+          the download, clear quarantine on the extracted binary before the first run.
 
           ```sh
           xattr -d com.apple.quarantine gibson-screensaver-macos-universal/gibson-app
@@ -269,7 +268,7 @@ jobs:
 
           Clearing the attribute does not affect the code signature.
 
-          The Linux xscreensaver host is smoke-tested in CI on every push and release, under Xvfb with
+          The Linux xscreensaver host is smoke-tested in CI under Xvfb with
           a software Vulkan rasteriser; it is not verified on real hardware with a real GPU.
           EOF
           # `--prerelease` takes the guard's answer directly, so a stable tag and
@@ -300,8 +299,6 @@ jobs:
     needs: [guard, create-release]
     if: always() && !cancelled() && needs.guard.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     runs-on: macos-15
-    strategy:
-      fail-fast: false
     permissions:
       contents: write
     env:
@@ -311,7 +308,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Add the Intel target
         run: rustup target add x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-macos
       # ARCHS defaults to `arm64 x86_64`; stated explicitly because a release
@@ -333,13 +330,48 @@ jobs:
               *) echo "::error::$binary has no $arch slice (found: $archs)"; exit 1 ;;
             esac
           done
-      - name: Package the screen saver
-        shell: bash
+      - name: Select screen saver signing mode
+        id: signing
+        env:
+          PUBLISH: ${{ needs.create-release.result == 'success' }}
+          TEST_NOTARIZATION: ${{ inputs.test_notarization }}
+          ENABLED: ${{ vars.MACOS_NOTARIZE }}
         run: |
-          set -euo pipefail
-          mkdir -p dist
-          (cd platform/macos/build && zip -rq "$GITHUB_WORKSPACE/dist/Gibson.saver.zip" Gibson.saver)
-          unzip -l dist/Gibson.saver.zip
+          mode=false
+          if [[ "$PUBLISH" == true ]]; then
+            if [[ "$ENABLED" != true ]]; then
+              echo "::error::Published screen savers require MACOS_NOTARIZE=true"
+              exit 1
+            fi
+            mode=true
+          elif [[ "$TEST_NOTARIZATION" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Run the signing test on main"; exit 1; }
+            mode=true
+          fi
+          echo "enabled=$mode" >> "$GITHUB_OUTPUT"
+      - name: Package the screen saver without Apple credentials
+        if: steps.signing.outputs.enabled == 'false'
+        run: scripts/package-saver.sh
+      - name: Check the Developer ID G2 intermediate on the hosted Mac
+        if: steps.signing.outputs.enabled == 'true'
+        run: |
+          digest=f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
+          if ! security find-certificate -a -c 'Developer ID Certification Authority' -Z | grep -iF "$digest"; then
+            cd "$RUNNER_TEMP"
+            curl -fsS --retry 3 https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o G2.cer
+            echo "$digest  G2.cer" | shasum -a 256 -c -
+            security add-certificates -k "$HOME/Library/Keychains/login.keychain-db" G2.cer
+          fi
+      - name: Sign, notarize and package the screen saver
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          MACOS_NOTARIZE: "true"
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: scripts/package-saver.sh
       - name: Build the desktop app for both architectures
         run: |
           cargo build --release -p gibson-app --target aarch64-apple-darwin
@@ -412,8 +444,6 @@ jobs:
     needs: [guard, create-release]
     if: always() && !cancelled() && needs.guard.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
     permissions:
       contents: write
     env:
@@ -421,11 +451,10 @@ jobs:
       TAG: ${{ needs.guard.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-windows
-      # Build only: the test matrix lives in ci.yml and runs on every push, and
-      # a tag is cut from a commit that already went through it.
+      # CI runs the test matrix independently for tags.
       - name: Build the desktop app
         run: cargo build --release -p gibson-app
       # An .scr is what the user installs, so it is uploaded as-is rather than
@@ -445,8 +474,6 @@ jobs:
     needs: [guard, create-release]
     if: always() && !cancelled() && needs.guard.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
     permissions:
       contents: write
     env:
@@ -461,7 +488,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-linux
       # Build only; see the note in build-windows.
@@ -534,8 +561,6 @@ jobs:
     needs: [guard, create-release]
     if: always() && !cancelled() && needs.guard.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
     permissions:
       contents: write
     env:
@@ -545,21 +570,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Add wasm32 target
         run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-web
-      # Kept in sync with the `wasm` job in ci.yml and the deploy job in
-      # pages.yml (which already carry the same note): the prebuilt binary from
-      # the official wasm-pack release is used instead of `cargo install`, which
-      # would rebuild it from source on every run. Digest verified before use.
-      - name: Install wasm-pack
-        run: |
-          curl -sSfL -o wasm-pack.tar.gz https://github.com/rustwasm/wasm-pack/releases/download/v0.15.0/wasm-pack-v0.15.0-x86_64-unknown-linux-musl.tar.gz
-          echo "c09f971ecaed9a2efc80fdcea7a00ef6b53c7fadc8c57d1f61b53a6aa66b668a  wasm-pack.tar.gz" | sha256sum -c -
-          tar -xzf wasm-pack.tar.gz
-          echo "$PWD/wasm-pack-v0.15.0-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
       - name: Build web bundle
-        run: wasm-pack build crates/gibson-web --target web --release --out-dir ../../web/pkg
+        run: scripts/build-web-ci.sh
       - name: Package the web bundle
         shell: bash
         run: |

@@ -4,10 +4,8 @@
 #
 #   scripts/check-commit-messages.sh [<rev-range>]
 #
-# With a rev-range every non-merge commit subject in it is checked. CI passes the two commit ids
-# of the pull request as `base...head` (three dots, so the range starts at the merge base), which
-# is what makes this a gate on *this branch's* commits: history before the convention was adopted
-# is never judged, and a pull request therefore cannot fail on a message it did not write.
+# CI uses base..head to check non-merge commits unique to the pull request.
+# Three dots would also include new commits on the base branch.
 #
 # With no argument, subjects are read from stdin, one per line. That is how the rules themselves
 # are exercised (there is no git history involved), and how a message can be checked before it is
@@ -119,17 +117,18 @@ check_subject() {
     report "$subject" "$reasons"
 }
 
-if [ "$#" -gt 0 ]; then
-    range="$1"
-    # %s is the subject line only; --no-merges drops commits whose message is not the author's.
-    while IFS= read -r subject; do
-        check_subject "$subject"
-    done < <(git log --no-merges --format=%s "$range")
-else
+check_subjects() {
     while IFS= read -r subject || [ -n "$subject" ]; do
         check_subject "$subject"
     done
-fi
+    printf '\n%d subject(s) checked, %d rejected\n' "$checked" "$rejected"
+    [ "$rejected" -eq 0 ]
+}
 
-printf '\n%d subject(s) checked, %d rejected\n' "$checked" "$rejected"
-[ "$rejected" -eq 0 ]
+if [ "$#" -gt 0 ]; then
+    # Propagate git errors instead of accepting an unreadable range as zero commits.
+    set -o pipefail
+    git log --no-merges --format=%s "$1" | check_subjects
+else
+    check_subjects
+fi

@@ -43,12 +43,10 @@ pub struct Scene {
     /// Reused instance buffers handed to `frame`.
     tower_buf: Vec<TowerInstance>,
     pulse_buf: Vec<PulseInstance>,
-    /// Per-tower siege onsets (rebuilt with the city).
+    /// Siege seed and timing (rebuilt with the city).
     siege: SiegeSpread,
-    /// Palette the lane pulses are composed against this frame: the frame's `NORMAL` blended
-    /// toward `SIEGE` by the wave's progress, so beams warm and cool with the siege. Towers are
-    /// *not* baked against this — the renderer mixes each one by `TowerInstance::siege_t`.
-    pulse_palette: Palette,
+    /// Floor, haze and beam colours follow the global attack. Tower colours stay local.
+    palette: Palette,
 }
 
 impl Scene {
@@ -79,7 +77,7 @@ impl Scene {
             tower_buf: Vec::with_capacity(4096),
             pulse_buf: Vec::new(),
             siege,
-            pulse_palette: Palette::NORMAL,
+            palette: Palette::NORMAL,
         }
     }
 
@@ -110,7 +108,7 @@ impl Scene {
             self.city = City::new(settings.grid, self.seed);
             // Same one-time flight-path cap as `Scene::new` (never per frame).
             self.city.cap_heights(&self.path);
-            // The siege wave is laid out over the city's geometry, so it is rebuilt with it.
+            // The siege timing and seed depend on grid size.
             self.siege = SiegeSpread::new(&self.city, self.seed);
             self.pulses.set_grid(settings.grid);
         }
@@ -120,13 +118,16 @@ impl Scene {
         self.rig.advance(dt, &settings, &self.path);
         let pose = self.rig.camera();
 
-        // 2. Siege wave for this frame: how far it has travelled, and the per-tower ramp width
-        //    under this mode / cycle period (resolved before the pulses below are composed, so
-        //    each beam's stored hue index recolors against the palette actually in effect).
+        // 2. Keep the normal tower endpoints so the shader applies each failure only once.
         let wave = self
             .siege
             .wave(settings.palette, time, settings.palette_cycle_seconds);
-        self.pulse_palette = Palette::NORMAL.lerp(&Palette::SIEGE, wave.progress);
+        self.palette = Palette {
+            tower_body: Palette::NORMAL.tower_body,
+            tower_text: Palette::NORMAL.tower_text,
+            highlight: Palette::NORMAL.highlight,
+            ..Palette::NORMAL.lerp(&Palette::SIEGE, wave.progress)
+        };
 
         // 3. Cull + sort the towers back-to-front for this pose.
         self.city.cull(&pose, &mut self.visible);
@@ -148,7 +149,7 @@ impl Scene {
                 top_layer: tower.top_layer,
                 highlight_block,
                 highlight_t,
-                // Per-tower height: random biased-tall base capped below the flight path where
+                // Per-tower height: random base capped below the flight path where
                 // the camera overflies the footprint (see `City::cap_heights`).
                 height: tower.height,
                 siege_t: self.siege.siege_t(v.index, wave),
@@ -159,7 +160,7 @@ impl Scene {
         self.pulses.advance(dt);
         self.pulse_buf.clear();
         self.pulses
-            .write_instances(&self.pulse_palette, &mut self.pulse_buf);
+            .write_instances(&self.palette, &mut self.pulse_buf);
     }
 
     /// Current camera pose.
@@ -173,11 +174,7 @@ impl Scene {
             time: self.time,
             camera: self.rig.camera(),
             prev_camera: self.rig.prev_camera(),
-            // The frame palette is the NORMAL end of the siege blend in every mode: the siege
-            // look is entirely per tower, carried by `TowerInstance::siege_t`, and the renderer
-            // mixes `Palette::NORMAL` toward `Palette::SIEGE` itself. Blending here as well
-            // would double-apply it.
-            palette: Palette::NORMAL,
+            palette: self.palette,
             towers: &self.tower_buf,
             pulses: &self.pulse_buf,
             settings,
@@ -292,7 +289,7 @@ mod tests {
     /// The rescued legacy path sweeps over tower row z = -180 (column x = 255) at s ≈ 16.75
     /// (pos [250.3, 48.0, -185.2], y ≈ 48). That tower is capped to min(y over its overflown
     /// footprint) - 1.5, so the sample clears its roof with ~1.5 units to spare; towers the path
-    /// never overflies keep their full biased-tall height. The invariant below therefore holds
+    /// never overflies keep their full random height. The invariant below therefore holds
     /// for every tower: within the ±2.0-unit capping margin the vertical clearance is ≥ 1.5, and
     /// outside it the horizontal clearance is ≥ 2.0.
     #[test]
@@ -371,11 +368,9 @@ mod tests {
         );
     }
 
-    /// The height model: every emitted tower height lies in `8.0..=TOWER_HEIGHT`, the skyline is
-    /// predominantly tall (>= 60 % above 80 units at grid 60), and no tower AABB contains any
-    /// flight-path sample (the per-tower clearance caps make this hold for every seed).
+    /// Most of the city keeps its 3–4:1 proportions. Flight-path clearance takes priority.
     #[test]
-    fn tower_heights_form_tall_canyon_and_clear_the_path() {
+    fn tower_proportions_and_flight_clearance() {
         let grid = 60u32;
         let half = (grid / 2) as i32;
         let half_w = TOWER_WIDTH * 0.5;
@@ -386,25 +381,16 @@ mod tests {
         let scene = Scene::new(&settings, 11);
         let path = FlightPath::default_loop();
 
-        let mut tall = 0usize;
-        let mut min_h = f32::INFINITY;
+        let mut prisms = 0;
         for idx in 0..(grid * grid) {
             let h = scene.city.tower(idx).height;
-            assert!(
-                (8.0..=TOWER_HEIGHT).contains(&h),
-                "tower {idx} height {h} outside 8..=TOWER_HEIGHT"
-            );
-            min_h = min_h.min(h);
-            if h > 80.0 {
-                tall += 1;
+            assert!((8.0..=TOWER_HEIGHT).contains(&h), "tower {idx} height {h}");
+            if (3.0..=4.0).contains(&(h / TOWER_WIDTH)) {
+                prisms += 1;
             }
         }
-        let tall_frac = tall as f64 / (grid * grid) as f64;
-        assert!(
-            tall_frac >= 0.60,
-            "only {tall_frac:.3} of towers exceed 80 units (need >= 0.60); min height {min_h:.1}"
-        );
-        println!("height model: {tall}/{grid}x{grid} towers > 80 units ({tall_frac:.3}); min height {min_h:.1}");
+        assert!(prisms * 100 > 99 * grid * grid);
+        assert!(path.position(17.0)[1] > TOWER_HEIGHT);
 
         // No flight-path sample sits inside any tower's AABB (true ±6 footprint, own height).
         let mut k = 0usize;
@@ -442,7 +428,7 @@ mod tests {
 
     /// After 5 s at 60 Hz every pulse head sits exactly on a street of the right family, and
     /// heads stay at a lane height: either low on the ground lanes (0.6..2.5) or flying at
-    /// height (8..=90) — never between, since the two bands are the designed altitude split.
+    /// height (8..=36) — never between, since the two bands are the designed altitude split.
     #[test]
     fn lane_pulses_stay_on_streets() {
         let settings = Settings::default();
@@ -466,8 +452,8 @@ mod tests {
             );
             let y = p.position[1];
             assert!(
-                (0.6..=2.5).contains(&y) || (8.0..=90.0).contains(&y),
-                "pulse head y {y} outside the low (0.6..2.5) or high (8..=90) band: {:?}",
+                (0.6..=2.5).contains(&y) || (8.0..=36.0).contains(&y),
+                "pulse head y {y} outside the low (0.6..2.5) or high (8..=36) band: {:?}",
                 p.position
             );
             if y >= 8.0 {
@@ -504,6 +490,23 @@ mod tests {
                 assert!(pulse_eq(pa, pb), "pulse mismatch at t={t}");
             }
         }
+    }
+
+    #[test]
+    fn camera_looks_down_over_the_roofs() {
+        let settings = Settings::default();
+        let path = FlightPath::default_loop();
+        let mut rig = CameraRig::new(&path, settings.fly_speed);
+        let mut above = 0;
+        for _ in 0..2400 {
+            rig.advance(1.0 / 60.0, &settings, &path);
+            let pose = rig.camera();
+            if pose.position[1] >= TOWER_HEIGHT {
+                assert!(pose.forward[1] < -0.7);
+                above += 1;
+            }
+        }
+        assert!(above > 60, "expected at least a second above the roofs");
     }
 
     /// Over a 40 s flight the camera up vector stays sane, banking engages (roll > 5 degrees)
@@ -590,10 +593,12 @@ mod tests {
         // The instances the scene actually emits carry the same split.
         scene.update(early, &settings);
         let frame = scene.frame(&settings);
+        assert_eq!(frame.palette.tower_body, Palette::NORMAL.tower_body);
         assert_eq!(
-            frame.palette,
-            Palette::NORMAL,
-            "Siege must hand over the normal palette"
+            frame.palette.floor_trace,
+            Palette::NORMAL
+                .lerp(&Palette::SIEGE, wave.progress)
+                .floor_trace
         );
         assert!(
             frame.towers.iter().any(|t| t.siege_t > 0.99),
@@ -615,7 +620,9 @@ mod tests {
         for t in late {
             scene.update(t, &settings);
             let frame = scene.frame(&settings);
-            assert_eq!(frame.palette, Palette::NORMAL);
+            assert_eq!(frame.palette.floor_trace, Palette::SIEGE.floor_trace);
+            assert_eq!(frame.palette.floor_pad, Palette::SIEGE.floor_pad);
+            assert_eq!(frame.palette.haze, Palette::SIEGE.haze);
             for tower in frame.towers {
                 assert!(
                     tower.siege_t >= 0.999,
@@ -635,10 +642,7 @@ mod tests {
         }
     }
 
-    /// Cycle mode runs the same spread on the `palette_cycle_seconds` period: the wave sweeps
-    /// in tower by tower over the first `CYCLE_TRANSITION` of a siege cycle, holds, then sweeps
-    /// back out over the first `CYCLE_TRANSITION` of the next cycle — and the frame palette
-    /// stays the normal end of the blend the whole way through.
+    /// Cycle mode alternates attacks and recoveries, holding each palette between changes.
     #[test]
     fn cycle_mode_sweeps_in_and_back_out() {
         fn progress(scene: &Scene, t: f64, period: f32) -> f32 {
@@ -707,8 +711,7 @@ mod tests {
             "second recede did not clear"
         );
 
-        // The emitted towers follow the same timeline, and the frame palette never leaves the
-        // normal end of the blend.
+        // Only the environment follows the shared timeline.
         let mut scene = scene;
         for t in [
             0.0,
@@ -722,11 +725,11 @@ mod tests {
         ] {
             scene.update(t, &settings);
             let frame = scene.frame(&settings);
-            assert_eq!(
-                frame.palette,
-                Palette::NORMAL,
-                "Cycle palette left NORMAL at t={t}"
-            );
+            let environment = Palette::NORMAL.lerp(&Palette::SIEGE, progress(&scene, t, period));
+            assert_eq!(frame.palette.floor_trace, environment.floor_trace);
+            assert_eq!(frame.palette.haze, environment.haze);
+            assert_eq!(frame.palette.tower_text, Palette::NORMAL.tower_text);
+            assert_eq!(frame.palette.highlight, Palette::NORMAL.highlight);
             let cleared = progress(&scene, t, period) == 0.0;
             let full = progress(&scene, t, period) >= 1.0;
             for tower in frame.towers {
@@ -796,9 +799,7 @@ mod tests {
         );
     }
 
-    /// A settings grid change rebuilds the wave with the city: a stale onset table would index
-    /// out of bounds for every tower of the bigger grid, and the rebuilt wave must be the one a
-    /// fresh scene of that grid and seed builds.
+    /// Grid changes restore the timing and order of a fresh scene.
     #[test]
     fn grid_change_rebuilds_the_siege_wave() {
         let mut settings = Settings {
