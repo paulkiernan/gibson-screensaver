@@ -25,7 +25,7 @@ name: Release
 # created as a GitHub prerelease, so it never becomes the "Latest release".
 # The toolchain is rust-toolchain.toml's, not this file's: no job below installs one, so a
 # release is built with the same compiler the pull request was linted and tested with. See the
-# note above `jobs` in ci.yml, and "Bumping Rust" in CONTRIBUTING.md.
+# preflight job in ci.yml, and "Bumping Rust" in CONTRIBUTING.md.
 on:
   push:
     # Quoted: `[` is a YAML special character, and GitHub requires a pattern
@@ -75,7 +75,7 @@ jobs:
   # only place the tag is validated: the `tags:` glob above is a prefilter, not
   # a semver check.
   guard:
-    name: Version guard
+    name: Version and formatting guard
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
@@ -196,6 +196,8 @@ jobs:
           echo "prerelease: $prerelease"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+      - name: Check formatting before creating a draft or building assets
+        run: make fmt-check
 
   create-release:
     name: Create draft release
@@ -266,7 +268,7 @@ jobs:
 
           Clearing the attribute does not affect the code signature.
 
-          The Linux xscreensaver host is smoke-tested in CI on every push and release, under Xvfb with
+          The Linux xscreensaver host is smoke-tested in CI under Xvfb with
           a software Vulkan rasteriser; it is not verified on real hardware with a real GPU.
           EOF
           # `--prerelease` takes the guard's answer directly, so a stable tag and
@@ -297,8 +299,6 @@ jobs:
     needs: [guard, create-release]
     if: always() && !cancelled() && needs.guard.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     runs-on: macos-15
-    strategy:
-      fail-fast: false
     permissions:
       contents: write
     env:
@@ -444,8 +444,6 @@ jobs:
     needs: [guard, create-release]
     if: always() && !cancelled() && needs.guard.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
     permissions:
       contents: write
     env:
@@ -456,8 +454,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           key: release-windows
-      # Build only: the test matrix lives in ci.yml and runs on every push, and
-      # a tag is cut from a commit that already went through it.
+      # CI runs the test matrix independently for tags.
       - name: Build the desktop app
         run: cargo build --release -p gibson-app
       # An .scr is what the user installs, so it is uploaded as-is rather than
@@ -477,8 +474,6 @@ jobs:
     needs: [guard, create-release]
     if: always() && !cancelled() && needs.guard.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
     permissions:
       contents: write
     env:
@@ -566,8 +561,6 @@ jobs:
     needs: [guard, create-release]
     if: always() && !cancelled() && needs.guard.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
     permissions:
       contents: write
     env:
@@ -580,18 +573,8 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           key: release-web
-      # Kept in sync with the `wasm` job in ci.yml and the deploy job in
-      # pages.yml (which already carry the same note): the prebuilt binary from
-      # the official wasm-pack release is used instead of `cargo install`, which
-      # would rebuild it from source on every run. Digest verified before use.
-      - name: Install wasm-pack
-        run: |
-          curl -sSfL -o wasm-pack.tar.gz https://github.com/rustwasm/wasm-pack/releases/download/v0.15.0/wasm-pack-v0.15.0-x86_64-unknown-linux-musl.tar.gz
-          echo "c09f971ecaed9a2efc80fdcea7a00ef6b53c7fadc8c57d1f61b53a6aa66b668a  wasm-pack.tar.gz" | sha256sum -c -
-          tar -xzf wasm-pack.tar.gz
-          echo "$PWD/wasm-pack-v0.15.0-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
       - name: Build web bundle
-        run: wasm-pack build crates/gibson-web --target web --release --out-dir ../../web/pkg
+        run: scripts/build-web-ci.sh
       - name: Package the web bundle
         shell: bash
         run: |

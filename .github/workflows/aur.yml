@@ -151,7 +151,7 @@ jobs:
         run: |
           set -euo pipefail
           cd /home/builder/pkg
-          sudo -u builder makepkg --printsrcinfo > /tmp/generated.SRCINFO
+          sudo -u builder makepkg --printsrcinfo | tee /tmp/generated.SRCINFO >/dev/null
           if ! diff -u .SRCINFO /tmp/generated.SRCINFO; then
             echo "::error::.SRCINFO is stale - regenerate it with 'makepkg --printsrcinfo > .SRCINFO'"
             exit 1
@@ -212,15 +212,25 @@ jobs:
           ls -la ./*.pkg.tar.zst
 
       - name: namcap the built package
+        id: package
         if: steps.scope.outputs.in_scope == 'true'
         run: |
           set -euo pipefail
           cd /home/builder/pkg
           # The -debug package is makepkg's own split output, not ours.
-          for p in $(ls ./*.pkg.tar.zst | grep -v -- '-debug-'); do
-            echo "--- $p ---"
-            namcap "$p" | tee -a /tmp/namcap-pkg.txt
+          pkg=
+          for p in ./*.pkg.tar.zst; do
+            case "$p" in *-debug-*) continue ;; esac
+            [ -f "$p" ] || continue
+            pkg="$p"
+            echo "--- $pkg ---"
+            namcap "$pkg" | tee -a /tmp/namcap-pkg.txt
           done
+          if [ -z "$pkg" ]; then
+            echo "::error::no non-debug package was built"
+            exit 1
+          fi
+          echo "file=$pkg" >> "$GITHUB_OUTPUT"
           if grep -q ': E:' /tmp/namcap-pkg.txt 2>/dev/null; then
             echo "::error::namcap reported errors on the built package"
             exit 1
@@ -232,16 +242,16 @@ jobs:
       # The runtime rendering tests live in ci.yml.
       - name: Smoke-check the installed binary
         if: steps.scope.outputs.in_scope == 'true'
+        env:
+          PKG: ${{ steps.package.outputs.file }}
         run: |
           set -euo pipefail
           cd /home/builder/pkg
-          pkg=$(ls ./*.pkg.tar.zst | grep -v -- '-debug-' | head -n 1)
           mkdir -p /tmp/extract
-          tar --zstd -xf "$pkg" -C /tmp/extract usr/bin/gibson-screensaver
+          tar --zstd -xf "$PKG" -C /tmp/extract usr/bin/gibson-screensaver
           /tmp/extract/usr/bin/gibson-screensaver --version
-          # The descriptor's basename has to equal the installed executable's,
-          # or xscreensaver-settings cannot find the option sheet.
-          tar --zstd -tf "$pkg" | grep -qx 'usr/share/xscreensaver/config/gibson-screensaver.xml'
+          # tar fails if the matching xscreensaver descriptor is missing.
+          tar --zstd -tf "$PKG" usr/share/xscreensaver/config/gibson-screensaver.xml
 
       - name: Publish to the AUR
         if: steps.scope.outputs.in_scope == 'true'

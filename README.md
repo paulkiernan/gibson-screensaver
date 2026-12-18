@@ -152,7 +152,7 @@ swayidle -w timeout 600 'gibson-screensaver --fullscreen' resume 'pkill gibson-s
 ```
 
 This host is tested on real hardware (Arch, an NVIDIA GTX 1080, and the real
-`xscreensaver` daemon), and CI smoke-tests it under Xvfb on every push. The
+`xscreensaver` daemon), and CI smoke-tests it under Xvfb. The
 numbers and the setup are in [platform/linux/README.md](platform/linux/README.md).
 
 ### Just the desktop app
@@ -250,7 +250,7 @@ compiles the Rust core to a staticlib, links it into a Swift dylib with
 `swiftc`, `lipo`s the slices together, wraps a `.saver` bundle and ad-hoc
 signs it. The [release workflow](packaging/homebrew/README.md) signs
 and notarizes the finished saver with Developer ID. CI builds and tests
-every host on every push. Pushing a bare semver tag (`2.1.3`, no `v`) publishes all of them as a release with checksums.
+every host for pull requests, pushes to `main` and tags. Pushing a bare semver tag (`2.1.3`, no `v`) publishes all of them as a release with checksums.
 There's more - the crate map, the conventions, how to bump Rust - in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
