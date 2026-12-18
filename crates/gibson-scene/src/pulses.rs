@@ -17,7 +17,7 @@
 //! current palette instead of freezing an old color.
 
 use gibson_types::{Palette, PulseInstance};
-use rand::{rngs::StdRng, Rng, SeedableRng};
+use rand::{rngs::StdRng, RngExt, SeedableRng};
 
 /// Stable salt separating the pulse pool's RNG stream from the other subsystems.
 const PULSE_SALT: u64 = 0x3C6E_F372_FE94_F82B;

@@ -6,7 +6,7 @@
 //! the same rectangles but re-samples the entry names.
 
 use rand::rngs::StdRng;
-use rand::Rng;
+use rand::RngExt;
 
 use crate::layout::{self, Block};
 use crate::mosaic;

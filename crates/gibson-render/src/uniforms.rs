@@ -12,7 +12,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use gibson_types::{FrameData, Palette};
-use glam::Mat4;
+use glam::{camera::rh, Mat4};
 
 /// WGSL-side `FrameUniform`; see the shaders (`u: FrameUniform`).
 #[repr(C)]
@@ -148,18 +148,37 @@ pub fn view_matrix(pose: &gibson_types::CameraPose) -> Mat4 {
     let eye = glam::Vec3::from_array(pose.position);
     let dir = glam::Vec3::from_array(pose.forward).normalize();
     let up = glam::Vec3::from_array(pose.up);
-    Mat4::look_to_rh(eye, dir, up)
+    rh::view::look_to_mat4(eye, dir, up)
 }
 
 /// Perspective projection matching the contract's 58-degree vertical FOV.
 pub fn projection_matrix(pose: &gibson_types::CameraPose, width: u32, height: u32) -> Mat4 {
     let aspect = (width.max(1) as f32) / (height.max(1) as f32);
-    Mat4::perspective_rh(pose.fov_y_radians, aspect, 0.5, 2200.0)
+    // WebGPU uses Y-up clip space with depth in 0..=1.
+    rh::proj::directx::perspective(pose.fov_y_radians, aspect, 0.5, 2200.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_projects_y_up_with_zero_to_one_depth() {
+        let pose = gibson_types::CameraPose {
+            position: [3.0, 2.0, 1.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            fov_y_radians: 90.0_f32.to_radians(),
+        };
+        let vp = projection_matrix(&pose, 800, 400) * view_matrix(&pose);
+        let near = vp.project_point3(glam::vec3(3.5, 2.5, 2.0));
+        let far = vp.project_point3(glam::vec3(2203.0, 2.0, 1.0));
+        assert!(
+            near.abs_diff_eq(glam::vec3(1.0, 1.0, 0.0), 1e-5),
+            "{near:?}"
+        );
+        assert!(far.abs_diff_eq(glam::Vec3::Z, 1e-5), "{far:?}");
+    }
 
     /// Member names of a `struct FrameUniform { .. }` block, in declaration order.
     fn struct_members(src: &str, rust_style: bool) -> Vec<String> {

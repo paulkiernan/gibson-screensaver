@@ -7,7 +7,7 @@
 //! channel only.
 
 use rand::rngs::StdRng;
-use rand::Rng;
+use rand::RngExt;
 
 use gibson_types::{ATLAS_HEIGHT, ATLAS_WIDTH};
 
