@@ -44,7 +44,7 @@
 //! edges ([`Router::search`]), so the same search that goes round an obstacle can also tunnel
 //! under it, and it pays a via pair far more than a step so it only tunnels when going round
 //! is materially worse. That is where the board's characteristic picture comes from: traces
-//! that hug and dodge and weave at 45 degrees, and vias at exactly the congested crossings.
+//! that run in parallel, with short diagonal escapes and vias at congested crossings.
 //!
 //! When a net cannot be routed at all, its pins are *strapped to the ground plane*: a short
 //! lead-out to a via, continuing the pin's own escape, and the whole stub handed to the
@@ -67,10 +67,8 @@
 //!   64 = +x-z, 128 = -x-z). Every stamped segment sets the outgoing bit on the cell and
 //!   the mirror bit on the neighbour via [`floor_dir_mirror`], so continuity across any
 //!   edge - wrap or diagonal - holds by construction rather than by later repair.
-//!   Right-angle corners in signal traces are avoided: the router charges a 45-degree
-//!   jog (two cheap 45-degree turns) less than a right angle (one expensive 90-degree
-//!   turn), which is the preference a real board router has. A jump writes no bit at all
-//!   across the cells it skips: that gap is the layer change.
+//!   Signals prefer square turns. Diagonal steps still let a trace squeeze past a tight
+//!   obstruction. A jump writes no bits across the cells it skips.
 //! - G: 0 none, 1 through-hole pad, 2 via, 3 IC body, 4 SMD pad, 5 IC pin, 6 copper
 //!   pour, 7 silkscreen, 8 mounting hole. (The tile carries no lone SMD discretes: the
 //!   towers are the components, and a scattering of loose passives would dilute that.)
@@ -216,12 +214,12 @@ const A_FEATURE: u8 = 255;
 const A_SILK: u8 = 228;
 const A_SILK_PIN1: u8 = 250;
 
-// Router costs. Straight and diagonal steps cost the same per unit distance; the turn
-// charges are what make a 45-degree jog (two 45s) cheaper than a right angle (one 90).
+// Prefer parallel runs and right angles, with diagonals for tight clearances. A diagonal
+// costs a little more than two straight steps, and two 45s cost more than a single elbow.
 const STEP_STRAIGHT: u32 = 10;
-const STEP_DIAG: u32 = 15;
-const TURN_45: u32 = 6;
-const TURN_90: u32 = 14;
+const STEP_DIAG: u32 = 24;
+const TURN_45: u32 = 12;
+const TURN_90: u32 = 10;
 const TURN_SHARP: u32 = 28;
 /// Extra charge for routing across a reserved ground-plane region: nets cross a plane when
 /// they must, but they prefer the lanes beside it. With copper no longer crossable this is
@@ -1506,20 +1504,9 @@ fn emit_nets(board: &mut Board, rng: &mut StdRng, pkgs: &[TowerPkg], nets: &mut 
     }
 }
 
-/// Cells a ground stub may reach for its via, best first: one 45-degree step out of the port,
-/// then straight out along the pin's own direction, then the ring around the port. The
-/// diagonal lead-out comes first because that is the fanout a real board uses to get a pin to
-/// a via without crowding the row of pads beside it - and it is the shape that keeps a board
-/// of pins read as 45-degree routing rather than as a grid of right angles.
+/// Continue the pin straight out to its via where possible, then search around the port.
 fn stub_candidates(port: (usize, usize), dx: i32, dz: i32) -> Vec<(usize, usize)> {
     let mut out: Vec<(usize, usize)> = Vec::with_capacity(STUB_REACH * (2 * STUB_REACH + 2));
-    for s in [-1i32, 1] {
-        out.push(if dx != 0 {
-            step_to(port.0, port.1, dx, s)
-        } else {
-            step_to(port.0, port.1, s, dz)
-        });
-    }
     for r in 1..=STUB_REACH as i32 {
         out.push(step_to(port.0, port.1, dx * r, dz * r));
     }
@@ -1583,7 +1570,12 @@ fn ground_stub(board: &mut Board, router: &mut Router, net: u32, pin: (usize, us
     board.feature(via.0, via.1, G_VIA);
     strapped.push(via);
     for c in strapped {
-        board.owner[flat(c.0, c.1)] = NET_GROUND;
+        let index = flat(c.0, c.1);
+        board.owner[index] = NET_GROUND;
+        // Keep the short grounded pins visible behind the bright tower-to-tower routes.
+        if c != pin {
+            board.grid[index][3] = A_EMPTY;
+        }
     }
 }
 
@@ -1797,9 +1789,7 @@ fn emit_bus(board: &mut Board, rng: &mut StdRng) -> Option<Vec<Track>> {
 // Routing
 // ---------------------------------------------------------------------------
 
-/// Charge for turning between two headings: never reverse, and charge a 45-degree jog
-/// (two cheap 45s) less than a 90-degree corner, which is what keeps right angles out of
-/// the signal routing.
+/// Charge for changes of heading and prevent immediate reversals.
 fn turn_cost(prev: usize, next: usize) -> u32 {
     if prev == next {
         return 0;
@@ -1972,7 +1962,7 @@ impl Router {
 
     /// One search: octilinear A* between two cells, least-turn routing over the eight
     /// directions with a turn charge so paths come out as long straight runs joined by
-    /// 45-degree jogs. With `jumps` set the search may also take a *layer change* - drop
+    /// right-angle elbows. With `jumps` set the search may also take a *layer change* - drop
     /// through a via, skip the copper in the way with nothing drawn across it, and come back up
     /// through a second via - which is the only way two nets are ever allowed to pass each
     /// other. Cells in `barred` are never tunnelled under.
@@ -2008,7 +1998,7 @@ impl Router {
         }
         let h = |cx: usize, cz: usize| -> u32 {
             let (adx, adz) = (to_col[cx], to_row[cz]);
-            (adx.max(adz) - adx.min(adz)) * STEP_STRAIGHT + adx.min(adz) * STEP_DIAG
+            (adx + adz) * STEP_STRAIGHT
         };
         self.generation = self.generation.wrapping_add(1);
         let gen = self.generation;
@@ -2473,7 +2463,7 @@ fn generate_planned(seed: u64) -> Plan {
 /// Returns a `FLOOR_TILE_CELLS x FLOOR_TILE_CELLS` toroidal tile laid out like a routed
 /// printed circuit board whose components are the towers: an IC package under every tower
 /// (a 5 x 5 body, 12 pins on the ring, a silkscreen courtyard and a pin-1 dot), planar
-/// octilinear tower-to-tower nets scattered over a spread of lengths from local hops to
+/// predominantly orthogonal tower-to-tower nets scattered over a spread of lengths from local hops to
 /// cross-board sweeps, nets passing each other only through via pairs, ground-strapped pins,
 /// parallel bus bundles with 45-degree corners down the lanes, thick power rails, via
 /// stitching and fanouts, and a ground plane flooding the space between the traces.
@@ -3143,10 +3133,10 @@ mod tests {
         }
     }
 
-    // --- A regression back to pure Manhattan routing must fail here. ---
+    // Keep most traces axial while retaining diagonal escapes in crowded areas.
 
     #[test]
-    fn diagonal_share_of_routing_is_meaningful() {
+    fn axial_routing_dominates_with_diagonal_escapes() {
         let mut report = Vec::new();
         for seed in [0u64, 1, 7, 11, 42, 99] {
             let f = generate(seed);
@@ -3155,9 +3145,8 @@ mod tests {
             let share = 100.0 * diagonal as f64 / traced as f64;
             report.push(format!("seed {seed}: {diagonal}/{traced} = {share:.1}%"));
             assert!(
-                share >= 20.0,
-                "only {share:.1}% of traced cells carry a 45-degree half-segment \
-                 ({diagonal} diagonal of {traced}); routing has fallen back towards Manhattan"
+                diagonal > 0 && share < 20.0,
+                "expected mostly axial traces with diagonal escapes, got {diagonal}/{traced} ({share:.1}%)"
             );
         }
         println!("diagonal share: {}", report.join(", "));

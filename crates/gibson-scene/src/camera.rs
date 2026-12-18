@@ -2,7 +2,7 @@
 //! (position, view direction, rolled up vector, fixed 58-degree vertical FOV), including the
 //! legacy low-passed bank-on-yaw algorithm ported from the SceneKit fork's `GibsonSCNCamera.mm`.
 
-use gibson_types::{CameraPose, Settings};
+use gibson_types::{CameraPose, Settings, TOWER_HEIGHT, TOWER_HEIGHT_MIN};
 use glam::Vec3;
 
 use crate::FlightPath;
@@ -63,7 +63,7 @@ impl CameraRig {
         let pos = Vec3::from_array(path.position(self.s));
         let look = Vec3::from_array(path.position(self.s + fly_speed * LOOKAHEAD_SECONDS));
         let fallback = Vec3::from_array(self.pose.forward);
-        let forward = safe_norm(look - pos, fallback);
+        let forward = flight_direction(pos, look, fallback);
         CameraPose {
             position: pos.to_array(),
             forward: forward.to_array(),
@@ -97,7 +97,7 @@ impl CameraRig {
         let pos = Vec3::from_array(path.position(self.s));
         let look = Vec3::from_array(path.position(self.s + settings.fly_speed * LOOKAHEAD_SECONDS));
         let fallback_fwd = Vec3::from_array(self.pose.forward);
-        let forward = safe_norm(look - pos, fallback_fwd);
+        let forward = flight_direction(pos, look, fallback_fwd);
 
         // Yaw estimate from tangent directions `TANGENT_EPS` apart (legacy updateAtTime).
         let tp = Vec3::from_array(path.position(self.s - TANGENT_EPS))
@@ -152,6 +152,19 @@ impl CameraRig {
     pub(crate) fn prev_camera(&self) -> CameraPose {
         self.prev_pose
     }
+}
+
+/// Above the lanes, ease the gaze down toward the board. At the crest we look one
+/// camera height ahead on the floor, preserving the heading and the original flight path.
+fn flight_direction(pos: Vec3, look: Vec3, fallback: Vec3) -> Vec3 {
+    let tangent = safe_norm(look - pos, fallback);
+    let start = TOWER_HEIGHT_MIN * 0.75;
+    let t = ((pos.y - start) / (TOWER_HEIGHT - start)).clamp(0.0, 1.0);
+    let down = tangent.with_y(0.0).normalize_or_zero() - Vec3::Y;
+    safe_norm(
+        tangent.lerp(down.normalize(), t * t * (3.0 - 2.0 * t)),
+        tangent,
+    )
 }
 
 /// `v.normalize()` unless `v` is degenerate, in which case `fallback` (already unit) is returned.

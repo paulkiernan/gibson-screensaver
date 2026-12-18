@@ -255,6 +255,22 @@ fn fs_main(in: VsOut) -> FsOut {
     let s128 = select(FAR_SEG, seg_dist(lp, vec2<f32>(0.0), vec2<f32>(-HALF, -HALF)) - max(hw_c, hnn), (rbyte & 128u) != 0u);
     var dseg = min(min(min(s1, s2), min(s4, s8)), min(min(s16, s32), min(s64, s128)));
 
+    // Give simple right-angle turns a quarter-circle centreline tangent to both legs.
+    // Reflect into the quadrant of the two exits. Outside the arc, measure to the
+    // straight leg instead. The same width reaches each adjoining cell at the boundary.
+    let elbow = rbyte == 5u || rbyte == 6u || rbyte == 9u || rbyte == 10u;
+    if (elbow) {
+        let right = (rbyte & 1u) != 0u;
+        let down = (rbyte & 4u) != 0u;
+        let p = select(-lp, lp, vec2<bool>(right, down));
+        let width_x = max(hw_c, select(hn, hx, right));
+        let width_z = max(hw_c, select(hzz, hz, down));
+        let radius = 0.85;
+        let v = max(vec2<f32>(radius) - p, vec2<f32>(0.0));
+        let width = mix(width_x, width_z, v.x / max(v.x + v.y, 0.001));
+        dseg = abs(length(v) - radius) - width;
+    }
+
     // The corner this fragment sits nearest, and the three half-segments the other cells meeting
     // there own. Mirrored into that corner's own quadrant the geometry is always the same, so the
     // neighbour masks, gauges and pointing bits are picked by the fragment's quadrant and one
@@ -288,35 +304,32 @@ fn fs_main(in: VsOut) -> FsOut {
     dseg = min(dseg, corner.x);
     let trace_brightness = select(brightness, corner.y, corner_nearest);
 
-    // --- Derivatives, all at the top level: the trace edge, the round features, the rectangular
-    // features and the pour hatch each get the screen-space footprint of the coordinate they
-    // vary with. ---
+    // Use continuous world coordinates for the filter width. Differentiating fract(pc)
+    // would broaden thin traces at every cell seam during low passes.
     let dp = length(lp);
-    let aap = fwidth(dp);
-    let aaxy = fwidth(lp.x) + fwidth(lp.y);
-    let aah = fwidth(lp.x + lp.y);
-    let aad = fwidth(lp.x - lp.y);
+    let footprint = fwidth(wp.xz);
+    let aaxy = clamp(0.5 * length(footprint), 0.001, 0.5);
+    let aap = clamp(fwidth(dp), 0.001, aaxy);
+    let aah = fwidth(wp.x + wp.z);
+    let aad = fwidth(wp.x - wp.z);
     // The distance field substitutes a far sentinel for an absent half-segment, so it steps by
     // that sentinel where a cell boundary separates a cell that owns a segment from one that does
     // not. `aaxy` is the distance field's own Lipschitz bound (it cannot vary faster than the
     // fragment's footprint), so clamping to it caps that step at a real edge width and stops a
     // hairline of trace colour appearing along the boundary.
-    let aaseg = min(fwidth(dseg), aaxy);
+    let aaseg = clamp(0.55 * fwidth(dseg), 0.001, aaxy);
 
-    // Trace colour shaping: the frozen palette stores a hot wide-gamut value that ACES would wash
-    // to pale lavender; the film trace is a deep violet (#5B3FE8), so rebalance toward the blue
-    // and keep the core under the bloom threshold so traces read crisp on black substrate (only
-    // pads and chip rims bloom). The halo term adds glow just off the conductor edge.
-    let trace_col = u.floor_trace.rgb * vec3<f32>(0.30, 0.24, 0.50);
-    let pad_col = u.floor_pad.rgb * vec3<f32>(0.30, 0.26, 0.50);
-    // Silkscreen is a printed legend, not copper: pale and near-neutral.
-    let silk_col = vec3<f32>(0.30, 0.30, 0.30) + pad_col * 0.35;
-
+    // Violet trunks and lilac contacts on black. The per-net brightness keeps grounded
+    // stubs quiet and lets groups of parallel signal lines stand out from the board.
+    let trace_col = u.floor_trace.rgb;
+    let pad_col = u.floor_pad.rgb;
+    let silk_col = trace_col * 0.10;
     let trace = cover(dseg, aaseg);
-    let halo = 0.22 * exp(-3.5 * max(dseg, 0.0));
-    var col = (trace * 1.05 + halo * (1.0 - trace)) * trace_col * trace_brightness;
+    let halo = 0.12 * exp(-4.0 * max(dseg, 0.0));
+    let power = trace_brightness * trace_brightness;
+    var col = (trace + halo * (1.0 - trace)) * trace_col * power;
 
-    // --- Round features. ---
+    // --- Pads, vias and mounting holes. ---
     let is_th = select(0.0, 1.0, gb == 1u);
     let is_via = select(0.0, 1.0, gb == 2u);
     let is_mount = select(0.0, 1.0, gb == 8u);
@@ -325,9 +338,11 @@ fn fs_main(in: VsOut) -> FsOut {
     let th_flare = cover(dp - 0.5, aap) * smoothstep(0.3 - aap, 0.3 + aap, dp);
     let th_halo = 0.4 * exp(-3.0 * max(dp - 0.92, 0.0));
     col += (th * (1.0 + 0.35 * th_flare) + th_halo) * pad_col * brightness * is_th;
-    // Via: small drilled ring, dimmer than a pad.
-    let via = cover(dp - 0.46, aap) * smoothstep(0.16 - aap, 0.16 + aap, dp);
-    col += (via * 1.1 + 0.35 * exp(-3.0 * max(dp - 0.46, 0.0))) * pad_col * brightness * is_via;
+    // Square terminals have a dark centre even when the trace ends inside the pad.
+    let via_d = rbox_dist(lp, vec2<f32>(0.53), 0.09);
+    let via = outline(via_d, 0.15, aaxy);
+    col = mix(col, pad_col * via * brightness * brightness * brightness,
+              is_via * cover(via_d - 0.15, aaxy));
     // Mounting hole: a wide bright flange around a big hole.
     let mount = cover(dp - 1.02, aap) * smoothstep(0.55 - aap, 0.55 + aap, dp);
     let mount_rim = outline(dp - 0.78, 0.11, aap);
@@ -339,31 +354,28 @@ fn fs_main(in: VsOut) -> FsOut {
     // SMD pad: a flat rectangular land.
     let smd = cover(box_dist(lp, vec2<f32>(0.62, 0.42)), aaxy);
     col += smd * pad_col * 0.95 * brightness * is_smd;
-    // IC pin: the visible junction between a tower and the board, so it is a proper solder land --
-    // a rounded rectangle elongated along the pin's outward direction (its R bit), wider than the
-    // trace that leaves it, with a brighter solder fillet at its centre and a soft skirt of
-    // reflected light where the mask opening ends. The trace starts at the pin's centre, so the
-    // copper is attached to the land rather than stopping short of it.
+    // A bright contact and a narrow lead running all the way under the glass.
     let axis_x = (rbyte & 3u) != 0u;
-    let pin_half = select(vec2<f32>(0.40, 0.62), vec2<f32>(0.62, 0.40), axis_x);
-    let pin_land = cover(rbox_dist(lp, pin_half, 0.11), aaxy);
-    let pin_fillet = cover(rbox_dist(lp, pin_half * 0.55, 0.06), aaxy);
-    let pin_skirt = 0.3 * exp(-2.6 * max(rbox_dist(lp, pin_half, 0.11), 0.0));
-    col += (pin_land * 0.95 + pin_fillet * 0.5 + pin_skirt * (1.0 - pin_land)) * pad_col * brightness * is_pin;
+    let along = select(lp.y, lp.x, axis_x) * select(-1.0, 1.0, (rbyte & 5u) != 0u);
+    let across = select(lp.x, lp.y, axis_x);
+    let lead = cover(abs(across) - 0.19, aaxy) * cover(along, aaxy);
+    let land = outline(rbox_dist(vec2<f32>(along, across), vec2<f32>(0.69, 0.53), 0.14), 0.16, aaxy);
+    let port = select(select(n_nz.a, n_pz.a, (rbyte & 4u) != 0u),
+                      select(n_nx.a, n_px.a, (rbyte & 1u) != 0u), axis_x);
+    col += (land + lead * 0.65) * pad_col * brightness * port * port * is_pin;
 
     // --- Chip body (G=3): the epoxy package the tower stands on. Nearly black, so the sliver of
     // it that shows outside the tower base reads as the chip's own edge rather than as a bright
     // rim: a soft chamfer highlight that ramps in over the last half-unit and stops at the
     // boundary, with no hard line where the tower base meets the board. ---
     let is_chip = select(0.0, 1.0, gb == 3u);
-    let chip_cov = cover(box_dist(lp, vec2<f32>(HALF, HALF)), aaxy);
     let bevel_w = 0.55;
     let bevel_px = select(0.0, 1.0, byte_of(n_px.g) != 3u) * smoothstep(HALF - bevel_w, HALF, lp.x);
     let bevel_nx = select(0.0, 1.0, byte_of(n_nx.g) != 3u) * smoothstep(HALF - bevel_w, HALF, -lp.x);
     let bevel_pz = select(0.0, 1.0, byte_of(n_pz.g) != 3u) * smoothstep(HALF - bevel_w, HALF, lp.y);
     let bevel_nz = select(0.0, 1.0, byte_of(n_nz.g) != 3u) * smoothstep(HALF - bevel_w, HALF, -lp.y);
     let bevel = max(max(bevel_px, bevel_nx), max(bevel_pz, bevel_nz));
-    col += (trace_col * 0.10 + pad_col * bevel * 0.30) * chip_cov * brightness * is_chip;
+    col += (trace_col * 0.04 + pad_col * bevel * 0.30) * brightness * is_chip;
 
     // --- Copper pour (G=6): a plane, not a fat trace. Solid or hatched per B bit 3, with a
     // brighter boundary strip only where the pour actually ends, so neighbouring pour cells
@@ -382,7 +394,7 @@ fn fs_main(in: VsOut) -> FsOut {
         + select(0.0, 1.0, byte_of(n_nx.g) != 6u) * cover(-lp.x - (HALF - pour_edge_w), aaxy)
         + select(0.0, 1.0, byte_of(n_pz.g) != 6u) * cover(lp.y - (HALF - pour_edge_w), aaxy)
         + select(0.0, 1.0, byte_of(n_nz.g) != 6u) * cover(-lp.y - (HALF - pour_edge_w), aaxy);
-    col += (fill + pour_edge * 0.65) * trace_col * brightness * is_pour;
+    col += (fill + pour_edge * 0.35) * trace_col * pow(brightness, 7.0) * is_pour;
 
     // --- Silkscreen (G=7): the printed legend. A courtyard cell sits on the package's pin ring,
     // so it draws a printed line out along every axis where the ring continues (the pads and the
@@ -404,7 +416,18 @@ fn fs_main(in: VsOut) -> FsOut {
     let marker_ring = outline(dp - 0.5, 0.055, aap) * lone;
     col += (legend * 0.85 + marker * 0.9 + marker_ring * 0.7) * silk_col * brightness * is_silk;
 
-    col = col * cell_ok * fog;
+    // Pool light around the tower sockets, leaving the middle of each lane dark.
+    let pitch = 12.0 * CELL;
+    let grid = (wp.xz - vec2<f32>(0.5 * pitch, 0.0)) / pitch;
+    let centre = vec2<i32>(round(grid)) * 12 + vec2<i32>(6, 0);
+    let socket = abs(grid - round(grid)) * pitch;
+    let chip_cell = cell_at(centre.x, centre.y, 0, 0);
+    let spill = 1.0 - smoothstep(5.5, 12.0, max(socket.x, socket.y));
+    if (byte_of(chip_cell.g) == 3u) {
+        col += pad_col * vec3<f32>(0.045, 0.10, 0.10) * spill * spill * chip_cell.a;
+    }
+    // Distant subpixel routes die away before they alias across the horizon.
+    col = col * cell_ok * fog * (1.0 - smoothstep(0.8, 4.0, max(footprint.x, footprint.y)));
     var out: FsOut;
     out.color = vec4<f32>(col, 1.0);
     // `in.clip.z` is this fragment's depth exactly as the depth test sees it, so the carry and
