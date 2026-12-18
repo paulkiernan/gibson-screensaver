@@ -105,7 +105,7 @@ GIBSON_RENDER_PROBE=1 CARGO_PROFILE_DEV_DEBUG=line-tables-only \
 ```
 
 They write 1080p PNGs into `docs/scratch/` (gitignored): the floor from above, a face
-study, a populated frame, the siege waves, panel legibility. `GIBSON_RENDER_PROBE_OUT`
+study, a populated frame, the siege transition, panel legibility. `GIBSON_RENDER_PROBE_OUT`
 redirects the path and `GIBSON_RENDER_CRT` sets the CRT amount.
 
 ## Conventions that will get a pull request sent back
