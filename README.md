@@ -265,22 +265,24 @@ text panels: dense mosaics of hex dumps, numeric columns, keyword rows and bar
 glyphs in IBM Plex Mono, and a few hero directory listings in Michroma (the
 Eurostile-Extended lookalike the film used) whose entries light up
 individually. `gibson-floor` lays out a toroidal 96x96 circuit board where
-each tower footprint is an IC package with its own pin ring, and nets are
-routed between towers octilinearly - a 45-degree jog is cheaper than a right
-angle, like a real board - with bus bundles, power rails, ground pours, vias
-and silkscreen.
+each tower footprint is an IC package with its own pin ring. The nets favour
+straight runs and rounded right-angle turns. Short diagonal
+jogs let a trace squeeze past an obstacle. Violet tracks and square contacts
+stand out against the black floor.
 
-**The city** is a `grid x grid` array of towers standing in the lanes of the
-2015 world grid: instanced translucent glass boxes 12 units wide and 44–110
-tall, drawn double-sided so the text on the far face bleeds through. Each text
-block clears and redraws top-down on its own clock, occasionally one on a
-nearby tower flares in the palette's highlight colour, and pulses run down the
-lanes.
+**The city** is a `grid x grid` array of translucent towers, 12 units wide
+and 36–48 tall. The far face shows faintly through the glass. Each text
+block clears and redraws top-down on its own clock, nearby blocks flare in
+the highlight colour, and pulses run down the lanes.
 
-**The camera** follows a closed flight path rescued from the 2015 C++
-waypoints, banking with a low-passed yaw rate that drives a smoothed roll -
-that bit came over from the SceneKit saver fork, which is what got me to do
-this rewrite at all.
+**In siege mode** the city stays blue for two seconds. Towers then dim and
+turn orange independently over about 24 seconds on the default grid. The
+seed fixes the order for repeatable flights. Cycle mode gives each attack
+and recovery a fresh order.
+
+**The camera** follows the 2015 C++ waypoints, banking into turns with a
+smoothed roll from the SceneKit saver fork. As it clears the rooftops it
+pitches down to show the teal glass tops and the board between them.
 
 **The frame** renders at `render_scale` into a 16-bit float target: floor,
 towers, pulses, then a bloom chain, motion blur by reprojecting against the
