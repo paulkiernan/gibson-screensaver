@@ -300,8 +300,7 @@ jobs:
     if: always() && !cancelled() && needs.guard.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     # The Intel image: jobs for the arm64 one (`macos-15`) have been cancelled
     # after 15 minutes without ever getting a runner. Both slices are built from
-    # source either way, so the assets stay universal. ci.yml still runs the
-    # tests on Apple silicon.
+    # source either way, so the assets stay universal.
     runs-on: macos-15-intel
     permissions:
       contents: write
