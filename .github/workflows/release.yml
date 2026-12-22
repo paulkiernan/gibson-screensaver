@@ -298,7 +298,11 @@ jobs:
     name: macOS (universal)
     needs: [guard, create-release]
     if: always() && !cancelled() && needs.guard.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
-    runs-on: macos-15
+    # The Intel image: jobs for the arm64 one (`macos-15`) have been cancelled
+    # after 15 minutes without ever getting a runner. Both slices are built from
+    # source either way, so the assets stay universal. ci.yml still runs the
+    # tests on Apple silicon.
+    runs-on: macos-15-intel
     permissions:
       contents: write
     env:
@@ -306,8 +310,8 @@ jobs:
       TAG: ${{ needs.guard.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Add the Intel target
-        run: rustup target add x86_64-apple-darwin
+      - name: Add both macOS targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-macos
