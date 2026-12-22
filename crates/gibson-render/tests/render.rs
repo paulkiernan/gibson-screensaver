@@ -42,6 +42,7 @@ fn renderer_at(width: u32, height: u32, scale: f32, settings: &Settings) -> Opti
             width,
             height,
             scale,
+            surface: None,
         },
         &a,
         &f,
@@ -410,6 +411,7 @@ fn repeated_identical_resizes_allocate_nothing() {
             width: 320,
             height: 240,
             scale: 1.0,
+            surface: None,
         });
     }
     assert_eq!(
@@ -423,6 +425,7 @@ fn repeated_identical_resizes_allocate_nothing() {
         width: 400,
         height: 300,
         scale: 1.0,
+        surface: None,
     });
     assert!(
         r.gpu_census().textures > before.textures,
@@ -879,6 +882,7 @@ fn renderer_with_assets(
             width,
             height,
             scale: 1.0,
+            surface: None,
         },
         atlas,
         floor,

@@ -33,7 +33,7 @@ fn uniform_binding(visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry
     }
 }
 
-fn texture_binding(
+pub(crate) fn texture_binding(
     binding: u32,
     visibility: wgpu::ShaderStages,
     filterable: bool,
@@ -50,7 +50,10 @@ fn texture_binding(
     }
 }
 
-fn sampler_binding(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn sampler_binding(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
@@ -199,7 +202,7 @@ impl Post {
     }
 }
 
-fn make_pipeline(
+pub(crate) fn make_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     label: &str,
