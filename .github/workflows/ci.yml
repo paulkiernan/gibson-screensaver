@@ -72,13 +72,15 @@ jobs:
   macos:
     needs: preflight
     name: macOS (saver, tests)
-    # macos-15 is the oldest GA Apple-silicon hosted image (macos-14 arm64 is
-    # deprecated); per actions/runner-images, the bare `macos-15` label is the
-    # Arm64 image, which matches the ARCHS=arm64 saver build below.
-    runs-on: macos-15
+    # The Intel image: jobs for the arm64 one (`macos-15`) kept being cancelled
+    # after 15 minutes without ever getting a runner. Lint and tests therefore
+    # run on x86_64; the saver below is cross-built for Apple silicon.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Add the Apple silicon target
+        run: rustup target add aarch64-apple-darwin
       # The oslog bridge is only compiled on macOS. Share the test job's cache.
       - name: Clippy the native workspace
         run: make lint
