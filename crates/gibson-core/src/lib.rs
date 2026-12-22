@@ -89,6 +89,27 @@ fn effective_scale(on_screen: bool, width: u32, height: u32, scale: f32) -> f32 
     scale * auto
 }
 
+/// Whether the platform stretches a surface smaller than its window to fill it: Core Animation
+/// does for a `CAMetalLayer`, and CSS does for a canvas. Windows and X11 surfaces have to match
+/// the window, or the picture can end up in its top left corner at the surface's own size.
+const COMPOSITOR_STRETCHES: bool = cfg!(any(target_vendor = "apple", target_arch = "wasm32"));
+
+/// The window's size in physical pixels, for platforms whose surface must match it, or `None`
+/// where the compositor stretches the frame. `pixel_ratio` is the display's own scale: the
+/// caller's scale without the user's `render_scale`, which must not shrink the picture.
+fn window_size(
+    compositor_stretches: bool,
+    width: u32,
+    height: u32,
+    pixel_ratio: f32,
+) -> Option<(u32, u32)> {
+    if compositor_stretches {
+        return None;
+    }
+    let physical = |v: u32| ((v as f32) * pixel_ratio).round().max(1.0) as u32;
+    Some((physical(width), physical(height)))
+}
+
 impl Gibson {
     /// Build a full Gibson instance for `target` at `width × height` physical pixels.
     ///
@@ -147,6 +168,12 @@ impl Gibson {
                 width,
                 height,
                 scale: renderer_scale,
+                surface: window_size(
+                    COMPOSITOR_STRETCHES,
+                    width,
+                    height,
+                    scale / settings.render_scale,
+                ),
             },
             &atlas,
             &floor,
@@ -183,6 +210,12 @@ impl Gibson {
             width,
             height,
             scale: renderer_scale,
+            surface: window_size(
+                COMPOSITOR_STRETCHES,
+                width,
+                height,
+                scale / self.settings.render_scale,
+            ),
         });
     }
 
@@ -294,6 +327,21 @@ mod tests {
             "expected ~2078x1352, got {w}x{h} (scale {scale})"
         );
         assert!(scale < 1.0);
+    }
+
+    /// The pixel budget and `render_scale` lower the render size only: where nothing stretches
+    /// the surface it stays at the window's size (issue #11, a 3440x1440 monitor on Windows).
+    #[test]
+    fn surface_matches_the_window_when_the_render_is_smaller() {
+        let scale = effective_scale(true, 3440, 1440, 1.0);
+        assert!(scale < 1.0, "3440x1440 is over the budget");
+        assert_eq!(window_size(false, 3440, 1440, 1.0), Some((3440, 1440)));
+        // render_scale 0.6 on a 1.5x display: the host passes scale = 1.5 * 0.6.
+        assert_eq!(
+            window_size(false, 1280, 800, (1.5 * 0.6) / 0.6),
+            Some((1920, 1200))
+        );
+        assert_eq!(window_size(true, 3440, 1440, 1.0), None);
     }
 
     /// Offscreen renders are never capped: `--snapshot --size 2940x1912` must stay 2940x1912.

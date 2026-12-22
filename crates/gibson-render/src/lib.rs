@@ -56,6 +56,8 @@ pub mod shaders {
     pub const COMPOSITE: &str = include_str!("shaders/composite.wgsl");
     /// CRT emulation (Timothy Lottes' public-domain scanline shader) from the signal buffer.
     pub const CRT: &str = include_str!("shaders/crt.wgsl");
+    /// Bilinear stretch of a below-window-size frame over the surface.
+    pub const UPSCALE: &str = include_str!("shaders/upscale.wgsl");
 }
 
 mod bloom;
@@ -66,6 +68,7 @@ mod pulses;
 mod targets;
 mod towers;
 mod uniforms;
+mod upscale;
 mod util;
 
 use bloom::{Bloom, BloomInputs};
@@ -122,6 +125,11 @@ pub struct Renderer {
     width: u32,
     height: u32,
     scale: f32,
+    /// Size the surface is configured at; differs from `(width, height)` only when the frame has
+    /// to be stretched over the window (see [`Viewport::surface`]).
+    surface_size: (u32, u32),
+    /// The stretch pass, built the first time a frame needs it.
+    upscaler: Option<upscale::Upscaler>,
     /// Size the HDR chain renders at: `(width, height)` unless the CRT pass is active, in which
     /// case it is `scene_size(..)` -- the CRT signal resolution.
     render_width: u32,
@@ -197,9 +205,19 @@ pub struct Viewport {
     pub height: u32,
     /// Super-sampling scale: `render_scale` after the host's on-screen pixel budget.
     pub scale: f32,
+    /// Physical size of the window the surface belongs to, for platforms that do not stretch a
+    /// smaller surface over it. `None` presents at the render size and leaves any scaling to the
+    /// host's compositor. Ignored offscreen.
+    pub surface: Option<(u32, u32)>,
 }
 
 impl Viewport {
+    /// The size the surface is configured at.
+    fn surface_dimensions(self) -> (u32, u32) {
+        self.surface
+            .map_or_else(|| self.scaled_dimensions(), |(w, h)| (w.max(1), h.max(1)))
+    }
+
     /// The pixel size the renderer allocates: rounded, and never zero (a zero-sized target is a
     /// wgpu validation error).
     pub fn scaled_dimensions(self) -> (u32, u32) {
@@ -480,6 +498,7 @@ impl Renderer {
         settings: &Settings,
     ) -> Result<Renderer, RenderError> {
         let (width, height) = viewport.scaled_dimensions();
+        let surface_size = viewport.surface_dimensions();
         log::info!(
             "gibson-render: requesting adapter (surface: {}, size {width}x{height})",
             surface.is_some()
@@ -564,8 +583,8 @@ impl Renderer {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format,
                 color_space: wgpu::SurfaceColorSpace::Auto,
-                width,
-                height,
+                width: surface_size.0,
+                height: surface_size.1,
                 present_mode: wgpu::PresentMode::AutoVsync,
                 alpha_mode,
                 view_formats: vec![],
@@ -685,6 +704,8 @@ impl Renderer {
             width,
             height,
             scale: viewport.scale,
+            surface_size,
+            upscaler: None,
             render_width,
             render_height,
             crt,
@@ -733,19 +754,22 @@ impl Renderer {
     pub fn resize(&mut self, viewport: Viewport) {
         let scale = viewport.scale;
         let (w, h) = viewport.scaled_dimensions();
-        if (w, h) == (self.width, self.height) && scale == self.scale {
+        let surface_size = viewport.surface_dimensions();
+        let render_unchanged = (w, h) == (self.width, self.height) && scale == self.scale;
+        if render_unchanged && surface_size == self.surface_size {
             return;
         }
         self.width = w;
         self.height = h;
         self.scale = scale;
+        self.surface_size = surface_size;
         if let (Some(surf), Some(format)) = (&self.surface, self.surface_format) {
             let config = wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 format,
                 color_space: wgpu::SurfaceColorSpace::Auto,
-                width: w,
-                height: h,
+                width: surface_size.0,
+                height: surface_size.1,
                 present_mode: wgpu::PresentMode::AutoVsync,
                 alpha_mode: wgpu::CompositeAlphaMode::Auto,
                 view_formats: vec![],
@@ -753,8 +777,14 @@ impl Renderer {
             };
             surf.configure(&self.device, &config);
         }
-        self.rebuild_size_dependent();
-        log::debug!("gibson-render: resized to {w}x{h} (scale {scale})");
+        if !render_unchanged {
+            self.rebuild_size_dependent();
+        }
+        log::debug!(
+            "gibson-render: resized to {w}x{h} (scale {scale}), surface {}x{}",
+            surface_size.0,
+            surface_size.1
+        );
     }
 
     /// Recreate the HDR targets, bloom chain and view-dependent bind groups at the current
@@ -843,8 +873,8 @@ impl Renderer {
                         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                         format,
                         color_space: wgpu::SurfaceColorSpace::Auto,
-                        width: self.width,
-                        height: self.height,
+                        width: self.surface_size.0,
+                        height: self.surface_size.1,
                         present_mode: wgpu::PresentMode::AutoVsync,
                         alpha_mode: wgpu::CompositeAlphaMode::Auto,
                         view_formats: vec![],
@@ -894,13 +924,43 @@ impl Renderer {
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
+        // The chain draws straight into the surface unless the frame has to be stretched over it.
+        let stretch = self.surface_size != (self.width, self.height);
+        let chain_view = if stretch {
+            self.ensure_upscaler(format).view().clone()
+        } else {
+            view.clone()
+        };
         let mut prof = self.profile.take();
-        let result = self.run_chain(frame, &view, format, prof.as_mut());
+        let result = self.run_chain(frame, &chain_view, format, prof.as_mut());
         self.profile = prof;
         result?;
+        if stretch {
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("gibson-upscale"),
+                });
+            let triangle = self.post.triangle().clone();
+            self.ensure_upscaler(format)
+                .draw(&mut encoder, &triangle, &view);
+            self.queue.submit(Some(encoder.finish()));
+        }
         self.queue.present(texture);
         self.presented += 1;
         Ok(())
+    }
+
+    /// The stretch pass, built on first use and kept at the current render size.
+    fn ensure_upscaler(&mut self, format: wgpu::TextureFormat) -> &upscale::Upscaler {
+        let (device, sampler) = (&self.device, &self.post.sampler);
+        let (width, height, census) = (self.width, self.height, &mut self.census);
+        if let Some(upscaler) = &mut self.upscaler {
+            upscaler.ensure_size(device, sampler, width, height, census);
+        }
+        self.upscaler.get_or_insert_with(|| {
+            upscale::Upscaler::new(device, sampler, format, width, height, census)
+        })
     }
 
     /// (presented, skipped) frame counters. `presented` counts frames actually presented to
