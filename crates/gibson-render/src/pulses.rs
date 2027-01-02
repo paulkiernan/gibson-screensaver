@@ -1,19 +1,28 @@
-//! Instanced lane-pulse ribbons.
+//! Instanced lane beams. Each box bounds the soft glow of a finite line segment.
 
 use crate::util::GpuCensus;
 use crate::{shaders, RenderError};
-use bytemuck::{Pod, Zeroable};
 use gibson_types::PulseInstance;
 
-/// Static quad vertex: position along the ribbon (0 tail ..= 1 head) and across (-1 ..= 1).
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct PulseVertex {
-    along: f32,
-    across: f32,
-}
-
-const QUAD_ATTRS: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32, 1 => Float32];
+// A triangle strip around a closed box. Local xy spans the beam cross section,
+// z runs from tail (0) to head (1). The first two triangles cover the head.
+const BEAM: [[f32; 3]; 14] = [
+    [-1.0, -1.0, 1.0],
+    [1.0, -1.0, 1.0],
+    [-1.0, 1.0, 1.0],
+    [1.0, 1.0, 1.0],
+    [1.0, 1.0, 0.0],
+    [1.0, -1.0, 1.0],
+    [1.0, -1.0, 0.0],
+    [-1.0, -1.0, 1.0],
+    [-1.0, -1.0, 0.0],
+    [-1.0, 1.0, 1.0],
+    [-1.0, 1.0, 0.0],
+    [1.0, 1.0, 0.0],
+    [-1.0, -1.0, 0.0],
+    [1.0, -1.0, 0.0],
+];
+const BEAM_ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x3];
 // Explicit offsets: PulseInstance is 48 bytes packed position(0) length(12) direction(16)
 // intensity(28) color(32) _pad(44, unread).
 const PULSE_ATTRS: [wgpu::VertexAttribute; 5] = [
@@ -46,9 +55,9 @@ const PULSE_ATTRS: [wgpu::VertexAttribute; 5] = [
 
 fn vertex_layout() -> wgpu::VertexBufferLayout<'static> {
     wgpu::VertexBufferLayout {
-        array_stride: 8,
+        array_stride: std::mem::size_of::<[f32; 3]>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &QUAD_ATTRS,
+        attributes: &BEAM_ATTRS,
     }
 }
 
@@ -89,7 +98,12 @@ impl Pulses {
                 compilation_options: Default::default(),
                 buffers: &[Some(vertex_layout()), Some(instance_layout())],
             },
-            primitive: wgpu::PrimitiveState::default(),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                // Shade each sightline through the volume once, on entry.
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
                 depth_write_enabled: Some(false),
@@ -122,20 +136,11 @@ impl Pulses {
             multiview_mask: None,
             cache: None,
         });
-        // Two triangles: (0,1,2) (1,3,2) with corners (0,-1),(1,-1),(0,1),(1,1).
-        let verts: [[f32; 2]; 6] = [
-            [0.0, -1.0],
-            [1.0, -1.0],
-            [0.0, 1.0],
-            [1.0, -1.0],
-            [1.0, 1.0],
-            [0.0, 1.0],
-        ];
         let geometry = census.create_buffer_init(
             device,
             &wgpu::util::BufferInitDescriptor {
-                label: Some("gibson-pulse-quad"),
-                contents: bytemuck::cast_slice(&verts),
+                label: Some("gibson-pulse-box"),
+                contents: bytemuck::cast_slice(&BEAM),
                 usage: wgpu::BufferUsages::VERTEX,
             },
         );
@@ -189,6 +194,6 @@ impl Pulses {
         }
         rp.set_vertex_buffer(0, self.geometry.slice(..));
         rp.set_vertex_buffer(1, self.instance.slice(..));
-        rp.draw(0..6, 0..count);
+        rp.draw(0..BEAM.len() as u32, 0..count);
     }
 }

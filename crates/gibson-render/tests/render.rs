@@ -911,6 +911,74 @@ fn blank_atlas() -> AtlasImage {
     }
 }
 
+#[test]
+fn roof_glass_and_print_stay_blue_cyan() {
+    let s = settings();
+    let Some(mut r) = renderer_with_assets(192, 192, &s, &atlas(), &synthetic_floor(|_, _| [0; 4]))
+    else {
+        return;
+    };
+    let towers = siege_row([0.0; 3]);
+    let pose = camera(
+        [0.0, TOWER_HEIGHT + 16.0, -90.0],
+        [0.0, -1.0, 0.0],
+        [0.0, 0.0, -1.0],
+    );
+    let frame = empty_frame(1.0, pose, &s, &towers, &[]);
+    let (_, _, rgba) = r.render_to_rgba(&frame).expect("roof from above");
+    // Sample the interior, clear of the rim and the side panes below it.
+    let (red, green, blue) = rect_rgb(&rgba, 192, 48, 144, 48, 144);
+    assert!(
+        blue > green && green > red,
+        "roof RGB {red:.1} {green:.1} {blue:.1}"
+    );
+}
+
+#[test]
+fn beams_pass_behind_towers_and_remain_visible_end_on() {
+    let s = settings();
+    let Some(mut r) = renderer_with_assets(
+        321,
+        181,
+        &s,
+        &blank_atlas(),
+        &synthetic_floor(|_, _| [0; 4]),
+    ) else {
+        return;
+    };
+    let pose = camera([0.0, 15.0, -60.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]);
+    let towers = siege_row([0.0; 3]);
+    let mut render = |pulses: &[PulseInstance]| {
+        let frame = empty_frame(1.0, pose, &s, &towers, pulses);
+        r.render_to_rgba(&frame).expect("beam crossing").2
+    };
+    // The middle tower sits at z = -90. Cross the same sightline on either side.
+    let mut beam = PulseInstance {
+        position: [14.0, 15.0, -105.0],
+        direction: [1.0, 0.0, 0.0],
+        length: 36.0,
+        color: Palette::NORMAL.pulse_hues[0],
+        intensity: 1.0,
+        _pad: 0.0,
+    };
+    let glass = render(&[]);
+    let behind = render(&[beam]);
+    let center = 90 * 321 + 160;
+    assert_eq!(pixels(&behind)[center], pixels(&glass)[center]);
+    assert!(
+        pixels(&behind)[center + 46][0] > 100,
+        "beam visible beside tower"
+    );
+    beam.position[2] = -75.0;
+    let front = render(&[beam]);
+    assert!(pixels(&front)[center][0] > 100, "beam visible in front");
+
+    beam.position = [0.0, 15.0, -70.0];
+    beam.direction = [0.0, 0.0, 1.0];
+    let approaching = render(&[beam]);
+    assert!(pixels(&approaching)[center][0] > 100, "end-on core visible");
+}
+
 /// The screen box one tower covers: the columns and rows inside the search window where the
 /// frame with the tower differs from the frame without it. Returns `(x0, x1, y0, y1)` inclusive.
 fn silhouette_box(

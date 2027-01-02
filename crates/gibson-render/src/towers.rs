@@ -176,7 +176,8 @@ fn build_box() -> Vec<TowerVertex> {
 
 /// The tower pass: static box geometry + a growable per-frame instance buffer.
 pub struct Towers {
-    pub pipeline: wgpu::RenderPipeline,
+    pipeline: wgpu::RenderPipeline,
+    pulse_depth: wgpu::RenderPipeline,
     geometry: wgpu::Buffer,
     instance: wgpu::Buffer,
     capacity: u32,
@@ -195,7 +196,7 @@ impl Towers {
             label: Some("gibson-towers-shader"),
             source: wgpu::ShaderSource::Wgsl(shaders::TOWERS.into()),
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let descriptor = wgpu::RenderPipelineDescriptor {
             label: Some("gibson-towers-pipeline"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -223,23 +224,31 @@ impl Towers {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color_format,
-                    blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                    }),
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
             cache: None,
+        };
+        let pipeline = device.create_render_pipeline(&descriptor);
+        let pulse_depth = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("gibson-tower-pulse-depth"),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                depth_write_enabled: Some(true),
+                ..descriptor.depth_stencil.unwrap()
+            }),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_depth"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::empty(),
+                })],
+            }),
+            ..descriptor
         });
         let box_verts = build_box();
         let geometry_bytes = bytemuck::cast_slice(&box_verts);
@@ -262,6 +271,7 @@ impl Towers {
         );
         Ok(Towers {
             pipeline,
+            pulse_depth,
             geometry,
             instance,
             capacity: 0,
@@ -296,13 +306,18 @@ impl Towers {
         queue.write_buffer(&self.instance, 0, bytemuck::cast_slice(towers));
     }
 
-    /// Record the instanced draw (caller sets the pipeline and bind group).
-    pub fn draw<'a>(&'a self, rp: &mut wgpu::RenderPass<'a>, count: u32) {
+    /// Blend all panes before writing any tower depth, so rear text stays visible.
+    pub fn draw<'a>(&'a self, rp: &mut wgpu::RenderPass<'a>, count: u32, has_pulses: bool) {
         if count == 0 {
             return;
         }
         rp.set_vertex_buffer(0, self.geometry.slice(..));
         rp.set_vertex_buffer(1, self.instance.slice(..));
+        rp.set_pipeline(&self.pipeline);
         rp.draw(0..30, 0..count);
+        if has_pulses {
+            rp.set_pipeline(&self.pulse_depth);
+            rp.draw(0..30, 0..count);
+        }
     }
 }

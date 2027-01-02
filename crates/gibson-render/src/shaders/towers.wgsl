@@ -1,5 +1,5 @@
 // gibson-render shaders/towers.wgsl
-// Instanced translucent tower boxes. Five faces per tower (four sides + top); depth write off,
+// Instanced translucent tower boxes. Five faces per tower (four sides + top); color pass depth writes off,
 // cull off so back faces bleed text through the glass; premultiplied-alpha blending. The unit
 // box is mapped to [0, instance height] in y so one geometry serves towers of every height
 // (TOWER_HEIGHT_MIN..=TOWER_HEIGHT). Side faces are split into vertical bands of constant texel
@@ -130,6 +130,12 @@ fn vs_main(in: VsIn) -> VsOut {
     return out;
 }
 
+// Replay the same geometry after blending the glass. Only the depth attachment is writable.
+@fragment
+fn fs_depth() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let t = u.time_fog_grid.x;
@@ -186,11 +192,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(haze, alpha);
     }
 
-    // Cool green light gathers in the foot and the polished lid of the acrylic.
+    // Keep the polished lid luminous by shifting its glow toward blue.
     let base_light = exp(-GLOW_FALLOFF * vgrad);
     let glow = GLOW_TOP + GLOW_BASE * base_light;
     let edge_light = 1.0 - abs(facing);
-    let tint = mix(body.rgb, text_col * vec3<f32>(0.9, 1.5, 0.87), select(0.0, 0.86, roof));
+    let tint = select(body.rgb, text_col * vec3<f32>(0.8, 1.0, 1.42), roof);
     var col = tint * body.a * glow * (1.0 + edge_light * 0.7);
     col += text_col * vec3<f32>(0.10, 0.25, 0.25) * base_light * base_light;
 
@@ -253,7 +259,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // than the fine lettering below it.
     let strip = select(1.0, 0.35, bid == 1u && panel < 28u);
     let glyph = samp.r * visible * ink * strip;
-    let print_tint = text_col * select(vec3<f32>(1.0, 0.92, 1.0), vec3<f32>(0.88, 1.25, 0.75), roof);
+    let print_tint = text_col * vec3<f32>(1.0, 0.92, 1.0);
     col += print_tint * glyph * select(0.20, 1.0, front);
 
     // Selected-block highlight: glyph pixels blend toward the highlight color and the whole

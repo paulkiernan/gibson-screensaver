@@ -6,7 +6,7 @@
 //!    the fragment's depth into a second attachment (the "depth carry", see
 //!    [`targets::SceneTargets::depth_color`]),
 //! 2. instanced translucent tower boxes (atlas text, per-block animation) over it,
-//! 3. additive lane pulse ribbons,
+//! 3. tower depth for occlusion, then additive lane beams,
 //! 4. bloom (prefilter + 13-tap down + 3x3 tent up; skipped at `bloom == 0`),
 //! 5. motion blur by depth reprojection (skipped at `motion_blur == 0`),
 //! 6. composite (ACES, chromatic aberration, grain, vignette) into the final target -- or, when
@@ -42,7 +42,7 @@ pub mod shaders {
     pub const TOWERS: &str = include_str!("shaders/towers.wgsl");
     /// PCB floor quad fragment shader (analytic SDF over the floor map).
     pub const FLOOR: &str = include_str!("shaders/floor.wgsl");
-    /// Instanced lane pulse ribbons.
+    /// Instanced lane beams.
     pub const PULSES: &str = include_str!("shaders/pulses.wgsl");
     /// Bloom prefilter at half resolution.
     pub const BLOOM_PREFILTER: &str = include_str!("shaders/bloom_prefilter.wgsl");
@@ -1217,8 +1217,8 @@ impl Renderer {
                 multiview_mask: None,
             });
             rp.set_bind_group(0, &self.scene_bg, &[]);
-            rp.set_pipeline(&self.towers.pipeline);
-            self.towers.draw(&mut rp, frame.towers.len() as u32);
+            self.towers
+                .draw(&mut rp, frame.towers.len() as u32, !frame.pulses.is_empty());
             drop(rp);
 
             let tw = match profile.as_deref_mut() {
@@ -1329,8 +1329,8 @@ impl Renderer {
                 multiview_mask: None,
             });
             rp.set_bind_group(0, &self.scene_bg, &[]);
-            rp.set_pipeline(&self.towers.pipeline);
-            self.towers.draw(&mut rp, frame.towers.len() as u32);
+            self.towers
+                .draw(&mut rp, frame.towers.len() as u32, !frame.pulses.is_empty());
             rp.set_pipeline(&self.pulses.pipeline);
             self.pulses.draw(&mut rp, frame.pulses.len() as u32);
         }
