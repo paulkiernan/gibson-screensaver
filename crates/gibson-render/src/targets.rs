@@ -1,10 +1,9 @@
 //! Full-resolution HDR render targets shared by the whole frame chain.
 //!
 //! The scene (floor, towers, pulses) draws into `color_a`; the motion-blur pass reads
-//! `color_a` and `depth` and writes `color_b`; the composite pass samples `color_b`
+//! `color_a` and `depth_color` and writes `color_b`; the composite pass samples `color_b`
 //! (or `color_a` when motion blur is off) plus the bloom chain and writes the final
-//! presentable / offscreen image. `depth` doubles as the motion-blur reprojection
-//! source, so it needs `TEXTURE_BINDING` as well as `RENDER_ATTACHMENT`.
+//! presentable / offscreen image.
 
 use crate::util::GpuCensus;
 use crate::RenderError;
@@ -33,8 +32,7 @@ pub struct SceneTargets {
     pub view_b: wgpu::TextureView,
     pub depth: wgpu::Texture,
     pub depth_view: wgpu::TextureView,
-    /// The depth of the last fragment that wrote depth, as a colour value, for the motion-blur
-    /// pass to reproject from.
+    /// Floor depth for motion blur, independent of the tower depth used to occlude pulses.
     ///
     /// The natural source for that is the depth texture, but `textureLoad` on
     /// `texture_depth_2d` has no GLSL equivalent - naga rejects it outright ("WGSL `textureLoad`

@@ -188,8 +188,7 @@ fn is_legend(g: u32) -> bool {
     return g == 5u || g == 7u;
 }
 
-// The floor is the only pass that writes depth (`depth_write_enabled: true`), so it is also the
-// only pass that writes this fragment's depth to the pass's second attachment. The motion-blur
+// Preserve the floor depth before towers write their silhouettes for pulses. The motion-blur
 // pass reprojects from that attachment instead of fetching the depth texture, which the GLSL
 // backend cannot express.
 struct FsOut {
